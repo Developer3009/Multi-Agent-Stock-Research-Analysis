@@ -3,22 +3,44 @@ import { cookies } from "next/headers";
 import type { NextRequest, NextResponse } from "next/server";
 import {
   createSessionRecord,
-  deleteSessionByTokenHash,
-  findSessionByTokenHash,
+  findSessionById,
   findUserById,
+  revokeAllUserSessions,
+  revokeOtherUserSessions,
+  revokeSessionById,
+  revokeSessionByTokenHash,
+  rotateSessionToken,
+  touchSessionActivity,
+  type DbSessionRow,
   type DbUserRow,
 } from "@/lib/db";
+import {
+  getJwtAuthSecret,
+  signSessionJwt,
+  verifySessionJwt,
+  type JwtSessionClaims,
+} from "@/lib/jwt";
+import {
+  cacheActiveSession,
+  isSessionRevokedInRedis,
+  markSessionRevokedInRedis,
+} from "@/lib/redis";
 import type { AuthUser } from "@/types/stock";
 
 export const SESSION_COOKIE_NAME = "stockmind_session";
 export const OAUTH_STATE_COOKIE = "stockmind_oauth_state";
-const SESSION_TTL_DAYS = 7;
+const SESSION_TTL_DAYS = Number(process.env.SESSION_TTL_DAYS || "7") || 7;
+const SESSION_TTL_SECONDS = SESSION_TTL_DAYS * 24 * 60 * 60;
 
-function getAuthSecret(): string {
-  return (
-    process.env.AUTH_SECRET?.trim() ||
-    "stockmind-dev-fallback-secret-change-in-env"
-  );
+export interface SessionClientMetadata {
+  userAgent?: string | null;
+  ipAddress?: string | null;
+}
+
+export interface AuthenticatedSessionContext {
+  user: DbUserRow;
+  session: DbSessionRow;
+  claims: JwtSessionClaims;
 }
 
 export function getAdminEmail(): string {
@@ -55,73 +77,154 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return crypto.timingSafeEqual(actual, expected);
 }
 
-function signToken(rawToken: string): string {
-  const hmac = crypto
-    .createHmac("sha256", getAuthSecret())
-    .update(rawToken)
-    .digest("hex");
-  return `${rawToken}.${hmac}`;
-}
-
-function verifySignedToken(cookieValue: string): string | null {
-  const dotIdx = cookieValue.lastIndexOf(".");
-  if (dotIdx <= 0) return null;
-  const rawToken = cookieValue.slice(0, dotIdx);
-  const sigHex = cookieValue.slice(dotIdx + 1);
-  if (!rawToken || !sigHex) return null;
-
-  const expectedHex = crypto
-    .createHmac("sha256", getAuthSecret())
-    .update(rawToken)
-    .digest("hex");
-  const actualBuf = Buffer.from(sigHex, "hex");
-  const expectedBuf = Buffer.from(expectedHex, "hex");
-  if (actualBuf.length !== expectedBuf.length) return null;
-  if (!crypto.timingSafeEqual(actualBuf, expectedBuf)) return null;
-  return rawToken;
-}
-
 function hashToken(rawToken: string): string {
   return crypto.createHash("sha256").update(rawToken).digest("hex");
 }
 
-export async function createSessionCookieValue(userId: string): Promise<{
-  cookieValue: string;
-  expiresAt: Date;
-}> {
-  const rawToken = crypto.randomBytes(32).toString("hex");
-  const tokenHash = hashToken(rawToken);
-  const now = new Date();
-  const expiresAt = new Date(
-    now.getTime() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000
-  );
-
-  await createSessionRecord({
-    id: crypto.randomUUID(),
-    userId,
-    tokenHash,
-    expiresAt: expiresAt.toISOString(),
-    createdAt: now.toISOString(),
-  });
-
+export function extractSessionClientMetadata(
+  request?: NextRequest
+): SessionClientMetadata {
+  if (!request) return {};
+  const rawUa = request.headers.get("user-agent")?.trim() || null;
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  const ip = forwarded || realIp || "127.0.0.1";
   return {
-    cookieValue: signToken(rawToken),
-    expiresAt,
+    userAgent: rawUa ? rawUa.slice(0, 180) : null,
+    ipAddress: ip.slice(0, 64),
   };
 }
 
-export async function attachSessionCookie(
+export function extractRequestJwt(request: NextRequest): string | undefined {
+  const authHeader = request.headers.get("authorization");
+  if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  return request.cookies.get(SESSION_COOKIE_NAME)?.value;
+}
+
+function setSessionCookieOnResponse(
   response: NextResponse,
-  userId: string
-): Promise<void> {
-  const { cookieValue, expiresAt } = await createSessionCookieValue(userId);
-  response.cookies.set(SESSION_COOKIE_NAME, cookieValue, {
+  jwtToken: string,
+  expiresAt: Date
+): void {
+  response.cookies.set(SESSION_COOKIE_NAME, jwtToken, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
     expires: expiresAt,
   });
+}
+
+export async function createSessionCookieValue(
+  userId: string,
+  metadata?: SessionClientMetadata
+): Promise<{
+  cookieValue: string;
+  sessionId: string;
+  claims: JwtSessionClaims;
+  expiresAt: Date;
+}> {
+  const sessionId = crypto.randomUUID();
+  const jti = crypto.randomUUID();
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000);
+  const user = await findUserById(userId);
+
+  const { token, claims } = await signSessionJwt(
+    {
+      sub: userId,
+      sid: sessionId,
+      jti,
+      email: user?.email,
+      provider: user?.provider,
+    },
+    SESSION_TTL_SECONDS,
+    getJwtAuthSecret()
+  );
+
+  await createSessionRecord({
+    id: sessionId,
+    userId,
+    tokenHash: hashToken(jti),
+    jti,
+    userAgent: metadata?.userAgent ?? null,
+    ipAddress: metadata?.ipAddress ?? null,
+    lastSeenAt: now.toISOString(),
+    expiresAt: expiresAt.toISOString(),
+    createdAt: now.toISOString(),
+  });
+
+  await cacheActiveSession(
+    {
+      sid: sessionId,
+      userId,
+      jti,
+      expiresAt: expiresAt.toISOString(),
+    },
+    SESSION_TTL_SECONDS
+  );
+
+  return {
+    cookieValue: token,
+    sessionId,
+    claims,
+    expiresAt,
+  };
+}
+
+export async function attachSessionCookie(
+  response: NextResponse,
+  userId: string,
+  request?: NextRequest
+): Promise<{ sessionId: string; claims: JwtSessionClaims }> {
+  const metadata = extractSessionClientMetadata(request);
+  const { cookieValue, sessionId, claims, expiresAt } =
+    await createSessionCookieValue(userId, metadata);
+  setSessionCookieOnResponse(response, cookieValue, expiresAt);
+  return { sessionId, claims };
+}
+
+export async function rotateAuthenticatedSessionCookie(
+  response: NextResponse,
+  context: AuthenticatedSessionContext
+): Promise<JwtSessionClaims | null> {
+  const newJti = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
+  const rotated = await rotateSessionToken({
+    sessionId: context.session.id,
+    jti: newJti,
+    tokenHash: hashToken(newJti),
+    expiresAt: expiresAt.toISOString(),
+  });
+  if (!rotated) return null;
+
+  const { token, claims } = await signSessionJwt(
+    {
+      sub: context.user.id,
+      sid: context.session.id,
+      jti: newJti,
+      email: context.user.email,
+      provider: context.user.provider,
+    },
+    SESSION_TTL_SECONDS,
+    getJwtAuthSecret()
+  );
+
+  await cacheActiveSession(
+    {
+      sid: context.session.id,
+      userId: context.user.id,
+      jti: newJti,
+      expiresAt: expiresAt.toISOString(),
+    },
+    SESSION_TTL_SECONDS
+  );
+
+  setSessionCookieOnResponse(response, token, expiresAt);
+  return claims;
 }
 
 export function clearSessionCookie(response: NextResponse): void {
@@ -133,36 +236,109 @@ export function clearSessionCookie(response: NextResponse): void {
   });
 }
 
+export async function revokeSessionAndBlacklist(
+  userId: string,
+  sessionId: string
+): Promise<boolean> {
+  const revoked = await revokeSessionById(userId, sessionId);
+  if (revoked) {
+    await markSessionRevokedInRedis(sessionId, SESSION_TTL_SECONDS);
+  }
+  return revoked;
+}
+
+export async function revokeOtherUserSessionsAndBlacklist(
+  userId: string,
+  keepSessionId: string
+): Promise<string[]> {
+  const revokedIds = await revokeOtherUserSessions(userId, keepSessionId);
+  await Promise.all(
+    revokedIds.map((sid) => markSessionRevokedInRedis(sid, SESSION_TTL_SECONDS))
+  );
+  return revokedIds;
+}
+
+export async function revokeAllUserSessionsAndBlacklist(
+  userId: string
+): Promise<string[]> {
+  const revokedIds = await revokeAllUserSessions(userId);
+  await Promise.all(
+    revokedIds.map((sid) => markSessionRevokedInRedis(sid, SESSION_TTL_SECONDS))
+  );
+  return revokedIds;
+}
+
 export async function deleteSessionByCookieValue(
   cookieValue: string | undefined
 ): Promise<void> {
   if (!cookieValue) return;
-  const rawToken = verifySignedToken(cookieValue);
-  if (!rawToken) return;
-  await deleteSessionByTokenHash(hashToken(rawToken));
+  const claims = await verifySessionJwt(cookieValue, getJwtAuthSecret());
+  if (claims) {
+    await revokeSessionById(claims.sub, claims.sid);
+    await markSessionRevokedInRedis(claims.sid, SESSION_TTL_SECONDS);
+    return;
+  }
+  await revokeSessionByTokenHash(hashToken(cookieValue));
+}
+
+export async function verifySessionContextFromToken(
+  token: string | undefined
+): Promise<AuthenticatedSessionContext | null> {
+  if (!token) return null;
+  const claims = await verifySessionJwt(token, getJwtAuthSecret());
+  if (!claims) return null;
+
+  if (await isSessionRevokedInRedis(claims.sid)) {
+    return null;
+  }
+
+  const session = await findSessionById(claims.sid);
+  if (!session || session.user_id !== claims.sub || session.revoked_at) {
+    return null;
+  }
+
+  const nowIso = new Date().toISOString();
+  if (session.expires_at < nowIso) {
+    await revokeSessionById(session.user_id, session.id);
+    await markSessionRevokedInRedis(session.id, 60);
+    return null;
+  }
+
+  if (session.jti && session.jti !== claims.jti) {
+    return null;
+  }
+
+  const user = await findUserById(session.user_id);
+  if (!user) return null;
+
+  const lastSeenMs = session.last_seen_at
+    ? new Date(session.last_seen_at).getTime()
+    : 0;
+  if (!lastSeenMs || Date.now() - lastSeenMs > 60_000) {
+    touchSessionActivity(session.id).catch(() => undefined);
+  }
+
+  return { user, session, claims };
 }
 
 export async function getUserFromCookieValue(
   cookieValue: string | undefined
 ): Promise<DbUserRow | null> {
-  if (!cookieValue) return null;
-  const rawToken = verifySignedToken(cookieValue);
-  if (!rawToken) return null;
+  const ctx = await verifySessionContextFromToken(cookieValue);
+  return ctx?.user ?? null;
+}
 
-  const row = await findSessionByTokenHash(hashToken(rawToken));
-  if (!row) return null;
-  if (row.expires_at < new Date().toISOString()) {
-    await deleteSessionByTokenHash(hashToken(rawToken));
-    return null;
-  }
-  return findUserById(row.user_id);
+export async function getAuthenticatedSessionContext(
+  request: NextRequest
+): Promise<AuthenticatedSessionContext | null> {
+  return verifySessionContextFromToken(extractRequestJwt(request));
 }
 
 export async function getAuthenticatedUser(
   request: NextRequest
 ): Promise<DbUserRow | null> {
-  const cookieVal = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  return getUserFromCookieValue(cookieVal);
+  const ctx = await getAuthenticatedSessionContext(request);
+  return ctx?.user ?? null;
 }
 
 export async function getServerAuthenticatedUser(): Promise<DbUserRow | null> {

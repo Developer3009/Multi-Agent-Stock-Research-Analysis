@@ -7,8 +7,13 @@ import {
   deleteSessionByCookieValue,
   getUserFromCookieValue,
   hashPassword,
+  revokeAllUserSessionsAndBlacklist,
+  revokeOtherUserSessionsAndBlacklist,
+  revokeSessionAndBlacklist,
   verifyPassword,
+  verifySessionContextFromToken,
 } from "@/lib/auth";
+import { verifySessionJwt } from "@/lib/jwt";
 import {
   addUserWatchlistItem,
   clearMarketCache,
@@ -112,6 +117,13 @@ describe("Auth helpers and SQLite persistence", () => {
     });
 
     const { cookieValue } = await createSessionCookieValue(user.id);
+    expect(cookieValue.split(".")).toHaveLength(3);
+    const claims = await verifySessionJwt(
+      cookieValue,
+      "test-auth-secret-32-bytes-minimum"
+    );
+    expect(claims?.sub).toBe(user.id);
+    expect(claims?.iss).toBe("lucid-trade-ai");
     expect((await getUserFromCookieValue(cookieValue))?.id).toBe(user.id);
 
     const tampered = `${cookieValue.slice(0, -4)}ffff`;
@@ -120,6 +132,51 @@ describe("Auth helpers and SQLite persistence", () => {
 
     await deleteSessionByCookieValue(cookieValue);
     expect(await getUserFromCookieValue(cookieValue)).toBeNull();
+  });
+
+  it("supports active session listing, individual revocation, and sign-out-everywhere", async () => {
+    const user = await upsertOAuthUser({
+      email: "multidevice@example.com",
+      name: "Multi Device",
+      provider: "email",
+    });
+
+    const s1 = await createSessionCookieValue(user.id, {
+      userAgent: "Chrome Linux",
+      ipAddress: "127.0.0.1",
+    });
+    const s2 = await createSessionCookieValue(user.id, {
+      userAgent: "Firefox Mac",
+      ipAddress: "10.0.0.2",
+    });
+    const s3 = await createSessionCookieValue(user.id, {
+      userAgent: "Safari iOS",
+      ipAddress: "10.0.0.3",
+    });
+
+    expect((await verifySessionContextFromToken(s1.cookieValue))?.session.id).toBe(
+      s1.sessionId
+    );
+    expect((await verifySessionContextFromToken(s2.cookieValue))?.session.id).toBe(
+      s2.sessionId
+    );
+
+    const revokedOne = await revokeSessionAndBlacklist(user.id, s2.sessionId);
+    expect(revokedOne).toBe(true);
+    expect(await getUserFromCookieValue(s2.cookieValue)).toBeNull();
+    expect((await getUserFromCookieValue(s1.cookieValue))?.id).toBe(user.id);
+
+    const revokedOthers = await revokeOtherUserSessionsAndBlacklist(
+      user.id,
+      s1.sessionId
+    );
+    expect(revokedOthers).toContain(s3.sessionId);
+    expect(await getUserFromCookieValue(s3.cookieValue)).toBeNull();
+    expect((await getUserFromCookieValue(s1.cookieValue))?.id).toBe(user.id);
+
+    const revokedAll = await revokeAllUserSessionsAndBlacklist(user.id);
+    expect(revokedAll).toContain(s1.sessionId);
+    expect(await getUserFromCookieValue(s1.cookieValue)).toBeNull();
   });
 
   it("isolates watchlist items and settings per user", async () => {

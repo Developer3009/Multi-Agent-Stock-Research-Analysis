@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import {
   attachSessionCookie,
   getAdminEmail,
@@ -6,7 +6,7 @@ import {
 } from "@/lib/auth";
 import { upsertOAuthUser } from "@/lib/db";
 
-export async function POST() {
+export async function POST(request: NextRequest) {
   const adminEmail = getAdminEmail();
   const user = await upsertOAuthUser({
     email: adminEmail,
@@ -15,6 +15,6 @@ export async function POST() {
   });
 
   const response = NextResponse.json({ user: toPublicAuthUser(user) });
-  await attachSessionCookie(response, user.id);
+  await attachSessionCookie(response, user.id, request);
   return response;
 }

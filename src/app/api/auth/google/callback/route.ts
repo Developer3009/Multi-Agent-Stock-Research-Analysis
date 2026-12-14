@@ -54,6 +54,6 @@ export async function GET(request: NextRequest) {
     : "/dashboard?setName=1";
   const response = NextResponse.redirect(new URL(targetPath, origin));
   response.cookies.set(OAUTH_STATE_COOKIE, "", { path: "/", maxAge: 0 });
-  await attachSessionCookie(response, user.id);
+  await attachSessionCookie(response, user.id, request);
   return response;
 }

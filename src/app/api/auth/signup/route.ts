@@ -60,6 +60,6 @@ export async function POST(request: NextRequest) {
     { user: toPublicAuthUser(user) },
     { status: 201 }
   );
-  await attachSessionCookie(response, user.id);
+  await attachSessionCookie(response, user.id, request);
   return response;
 }

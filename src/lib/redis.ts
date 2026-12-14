@@ -185,3 +185,57 @@ export async function acquireIdempotencyLock(
     return true;
   }
 }
+
+export interface RedisSessionSnapshot {
+  sid: string;
+  userId: string;
+  jti: string;
+  expiresAt: string;
+}
+
+export async function cacheActiveSession(
+  snapshot: RedisSessionSnapshot,
+  ttlSeconds: number
+): Promise<void> {
+  await setRedisJson(
+    `stockmind:session:${snapshot.sid}`,
+    snapshot,
+    Math.max(60, Math.round(ttlSeconds))
+  );
+}
+
+export async function getCachedActiveSession(
+  sid: string
+): Promise<RedisSessionSnapshot | null> {
+  return getRedisJson<RedisSessionSnapshot>(`stockmind:session:${sid}`);
+}
+
+export async function markSessionRevokedInRedis(
+  sid: string,
+  ttlSeconds = 7 * 24 * 60 * 60
+): Promise<void> {
+  const client = getRedisClient();
+  if (!client || !(await ensureConnected(client))) return;
+  try {
+    await client.del(`stockmind:session:${sid}`);
+    await client.set(
+      `stockmind:revoked:sid:${sid}`,
+      "1",
+      "EX",
+      Math.max(60, Math.round(ttlSeconds))
+    );
+  } catch {
+    // ignore redis write errors; Postgres remains authoritative
+  }
+}
+
+export async function isSessionRevokedInRedis(sid: string): Promise<boolean> {
+  const client = getRedisClient();
+  if (!client || !(await ensureConnected(client))) return false;
+  try {
+    const val = await client.get(`stockmind:revoked:sid:${sid}`);
+    return val === "1";
+  } catch {
+    return false;
+  }
+}

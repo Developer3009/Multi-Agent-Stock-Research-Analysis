@@ -40,6 +40,6 @@ export async function POST(request: NextRequest) {
   await touchUserLastLogin(user.id);
 
   const response = NextResponse.json({ user: toPublicAuthUser(user) });
-  await attachSessionCookie(response, user.id);
+  await attachSessionCookie(response, user.id, request);
   return response;
 }

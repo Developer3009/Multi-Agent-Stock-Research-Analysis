@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   getAdminEmail,
+  getAuthenticatedSessionContext,
   getAuthenticatedUser,
   isGoogleOAuthConfigured,
   toPublicAuthUser,
@@ -8,9 +9,17 @@ import {
 import { updateUserName } from "@/lib/db";
 
 export async function GET(request: NextRequest) {
-  const user = await getAuthenticatedUser(request);
+  const ctx = await getAuthenticatedSessionContext(request);
   return NextResponse.json({
-    user: user ? toPublicAuthUser(user) : null,
+    user: ctx ? toPublicAuthUser(ctx.user) : null,
+    session: ctx
+      ? {
+          id: ctx.claims.sid,
+          jti: ctx.claims.jti,
+          alg: "HS256",
+          expiresAt: new Date(ctx.claims.exp * 1000).toISOString(),
+        }
+      : null,
     googleConfigured: isGoogleOAuthConfigured(),
     adminEmail: getAdminEmail(),
   });

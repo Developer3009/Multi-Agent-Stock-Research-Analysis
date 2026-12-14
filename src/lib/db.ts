@@ -33,6 +33,19 @@ export interface DbUserRow {
   last_login_at: string;
 }
 
+export interface DbSessionRow {
+  id: string;
+  user_id: string;
+  token_hash: string;
+  jti: string | null;
+  user_agent: string | null;
+  ip_address: string | null;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+  expires_at: string;
+  created_at: string;
+}
+
 export interface WatchlistRow {
   id: string;
   user_id: string;
@@ -85,6 +98,11 @@ function initSqliteSchema(db: DatabaseSync): void {
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       token_hash TEXT NOT NULL UNIQUE,
+      jti TEXT,
+      user_agent TEXT,
+      ip_address TEXT,
+      last_seen_at TEXT,
+      revoked_at TEXT,
       expires_at TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
@@ -209,6 +227,22 @@ function initSqliteSchema(db: DatabaseSync): void {
   db.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_research_jobs_user_idem ON research_jobs(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL"
   );
+
+  const sessionCols = db.prepare("PRAGMA table_info(sessions)").all() as Array<{
+    name: string;
+  }>;
+  const missingSessionCols: Array<[string, string]> = [
+    ["jti", "TEXT"],
+    ["user_agent", "TEXT"],
+    ["ip_address", "TEXT"],
+    ["last_seen_at", "TEXT"],
+    ["revoked_at", "TEXT"],
+  ];
+  for (const [colName, colType] of missingSessionCols) {
+    if (!sessionCols.some((col) => col.name === colName)) {
+      db.exec(`ALTER TABLE sessions ADD COLUMN ${colName} ${colType}`);
+    }
+  }
 }
 
 async function initPostgresSchema(pool: Pool): Promise<void> {
@@ -231,9 +265,20 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       token_hash TEXT NOT NULL UNIQUE,
+      jti TEXT,
+      user_agent TEXT,
+      ip_address TEXT,
+      last_seen_at TEXT,
+      revoked_at TEXT,
       expires_at TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS jti TEXT;
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS user_agent TEXT;
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ip_address TEXT;
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS last_seen_at TEXT;
+    ALTER TABLE sessions ADD COLUMN IF NOT EXISTS revoked_at TEXT;
 
     CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
@@ -494,34 +539,142 @@ export async function createSessionRecord(params: {
   id: string;
   userId: string;
   tokenHash: string;
+  jti?: string | null;
+  userAgent?: string | null;
+  ipAddress?: string | null;
+  lastSeenAt?: string | null;
   expiresAt: string;
   createdAt: string;
 }): Promise<void> {
   await execute(
-    "INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)",
+    `INSERT INTO sessions (
+      id, user_id, token_hash, jti, user_agent, ip_address, last_seen_at, revoked_at, expires_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
     [
       params.id,
       params.userId,
       params.tokenHash,
+      params.jti ?? null,
+      params.userAgent ?? null,
+      params.ipAddress ?? null,
+      params.lastSeenAt ?? params.createdAt,
       params.expiresAt,
       params.createdAt,
     ]
   );
 }
 
+export async function findSessionById(
+  sessionId: string
+): Promise<DbSessionRow | null> {
+  return queryOne<DbSessionRow>("SELECT * FROM sessions WHERE id = ?", [
+    sessionId,
+  ]);
+}
+
 export async function findSessionByTokenHash(
   tokenHash: string
-): Promise<{ user_id: string; expires_at: string } | null> {
-  return queryOne<{ user_id: string; expires_at: string }>(
-    "SELECT user_id, expires_at FROM sessions WHERE token_hash = ?",
+): Promise<DbSessionRow | null> {
+  return queryOne<DbSessionRow>(
+    "SELECT * FROM sessions WHERE token_hash = ?",
     [tokenHash]
   );
+}
+
+export async function listActiveUserSessions(
+  userId: string
+): Promise<DbSessionRow[]> {
+  const now = new Date().toISOString();
+  return queryAll<DbSessionRow>(
+    `SELECT * FROM sessions
+     WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+     ORDER BY COALESCE(last_seen_at, created_at) DESC, created_at DESC`,
+    [userId, now]
+  );
+}
+
+export async function touchSessionActivity(sessionId: string): Promise<void> {
+  await execute("UPDATE sessions SET last_seen_at = ? WHERE id = ?", [
+    new Date().toISOString(),
+    sessionId,
+  ]);
+}
+
+export async function rotateSessionToken(params: {
+  sessionId: string;
+  jti: string;
+  tokenHash: string;
+  expiresAt: string;
+}): Promise<boolean> {
+  const now = new Date().toISOString();
+  const changes = await execute(
+    `UPDATE sessions
+     SET jti = ?, token_hash = ?, expires_at = ?, last_seen_at = ?
+     WHERE id = ? AND revoked_at IS NULL`,
+    [params.jti, params.tokenHash, params.expiresAt, now, params.sessionId]
+  );
+  return changes > 0;
+}
+
+export async function revokeSessionById(
+  userId: string,
+  sessionId: string
+): Promise<boolean> {
+  const changes = await execute(
+    "UPDATE sessions SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+    [new Date().toISOString(), sessionId, userId]
+  );
+  return changes > 0;
+}
+
+export async function revokeSessionByTokenHash(
+  tokenHash: string
+): Promise<string | null> {
+  const row = await queryOne<{ id: string }>(
+    "SELECT id FROM sessions WHERE token_hash = ? AND revoked_at IS NULL",
+    [tokenHash]
+  );
+  if (!row) return null;
+  await execute("UPDATE sessions SET revoked_at = ? WHERE id = ?", [
+    new Date().toISOString(),
+    row.id,
+  ]);
+  return row.id;
+}
+
+export async function revokeOtherUserSessions(
+  userId: string,
+  keepSessionId: string
+): Promise<string[]> {
+  const rows = await queryAll<{ id: string }>(
+    "SELECT id FROM sessions WHERE user_id = ? AND id != ? AND revoked_at IS NULL",
+    [userId, keepSessionId]
+  );
+  if (rows.length === 0) return [];
+  await execute(
+    "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND id != ? AND revoked_at IS NULL",
+    [new Date().toISOString(), userId, keepSessionId]
+  );
+  return rows.map((r) => r.id);
+}
+
+export async function revokeAllUserSessions(userId: string): Promise<string[]> {
+  const rows = await queryAll<{ id: string }>(
+    "SELECT id FROM sessions WHERE user_id = ? AND revoked_at IS NULL",
+    [userId]
+  );
+  if (rows.length === 0) return [];
+  await execute(
+    "UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+    [new Date().toISOString(), userId]
+  );
+  return rows.map((r) => r.id);
 }
 
 export async function deleteSessionByTokenHash(
   tokenHash: string
 ): Promise<void> {
-  await execute("DELETE FROM sessions WHERE token_hash = ?", [tokenHash]);
+  await revokeSessionByTokenHash(tokenHash);
 }
 
 export async function seedStarterWorkspaceForUser(

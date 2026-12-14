@@ -1,14 +1,37 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { CheckCircle2 } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, KeyRound, LogOut, RefreshCw, Shield } from "lucide-react";
 import { WorkspaceShell } from "@/components/AppShell";
 import { useStockMind } from "@/context/StockMindContext";
 import type { ProviderStatus } from "@/types/stock";
 
+interface JwtSummary {
+  alg: string;
+  sid: string;
+  jti: string;
+  iss: string;
+  aud: string;
+  issuedAt: string;
+  expiresAt: string;
+  provider: string;
+}
+
+interface SessionItem {
+  id: string;
+  userAgent: string;
+  ipAddress: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
 export default function SettingsDataControlsPage() {
   const {
     user,
+    signOut,
     updateDisplayName,
     providerMode,
     setProviderMode,
@@ -17,6 +40,95 @@ export default function SettingsDataControlsPage() {
     lastClearedAt,
     clearCachedMarketData,
   } = useStockMind();
+  const router = useRouter();
+
+  const [jwtSummary, setJwtSummary] = useState<JwtSummary | null>(null);
+  const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+
+  const loadSessions = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/sessions", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        jwt?: JwtSummary;
+        sessions?: SessionItem[];
+      };
+      if (json.jwt) setJwtSummary(json.jwt);
+      if (Array.isArray(json.sessions)) setSessions(json.sessions);
+    } catch {
+      // ignore transient errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      loadSessions();
+    }
+  }, [user, loadSessions]);
+
+  const handleSessionAction = async (
+    action: "refresh" | "revoke_others" | "revoke_all"
+  ) => {
+    setSessionBusy(true);
+    setSessionNotice(null);
+    try {
+      const res = await fetch("/api/auth/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const json = (await res.json()) as {
+        jwt?: JwtSummary;
+        sessions?: SessionItem[];
+        revokedCount?: number;
+        signedOut?: boolean;
+      };
+      if (!res.ok) return;
+      if (json.signedOut) {
+        await signOut();
+        router.push("/login");
+        return;
+      }
+      if (json.jwt) setJwtSummary(json.jwt);
+      if (Array.isArray(json.sessions)) setSessions(json.sessions);
+      setSessionNotice(
+        action === "refresh"
+          ? "JWT rotated and session extended."
+          : `Signed out ${json.revokedCount ?? 0} other session(s).`
+      );
+      setTimeout(() => setSessionNotice(null), 3500);
+    } finally {
+      setSessionBusy(false);
+    }
+  };
+
+  const handleRevokeSession = async (id: string) => {
+    setSessionBusy(true);
+    setSessionNotice(null);
+    try {
+      const res = await fetch(
+        `/api/auth/sessions?id=${encodeURIComponent(id)}`,
+        { method: "DELETE" }
+      );
+      const json = (await res.json()) as {
+        revokedCurrent?: boolean;
+        sessions?: SessionItem[];
+      };
+      if (!res.ok) return;
+      if (json.revokedCurrent) {
+        await signOut();
+        router.push("/login");
+        return;
+      }
+      if (Array.isArray(json.sessions)) setSessions(json.sessions);
+      setSessionNotice("Session revoked.");
+      setTimeout(() => setSessionNotice(null), 3000);
+    } finally {
+      setSessionBusy(false);
+    }
+  };
 
   const [displayNameDraft, setDisplayNameDraft] = useState("");
   const [savingName, setSavingName] = useState(false);
@@ -139,6 +251,126 @@ export default function SettingsDataControlsPage() {
               {nameError}
             </span>
           )}
+        </section>
+      )}
+
+      {/* JWT & Active Session Control */}
+      {user && (
+        <section className="p-6 rounded-2xl bg-[#121821] border border-[#273244] flex flex-col gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Shield className="w-5 h-5 text-[#22D3EE]" aria-hidden="true" />
+              <div>
+                <h2 className="font-title text-[20px] font-bold text-[#F1F5F9]">
+                  JWT &amp; Session Control
+                </h2>
+                <p className="font-body text-[13px] text-[#94A3B8]">
+                  Signed HS256 JWT tokens backed by PostgreSQL + Redis
+                  revocation tracking.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={sessionBusy}
+                onClick={() => handleSessionAction("refresh")}
+                className="cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#171F2B] border border-[#273244] font-body text-[13px] font-bold text-[#F1F5F9] hover:bg-[#1F2937] disabled:opacity-60"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-[#22D3EE]" />
+                Rotate JWT
+              </button>
+              <button
+                type="button"
+                disabled={sessionBusy || sessions.length <= 1}
+                onClick={() => handleSessionAction("revoke_others")}
+                className="cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#171F2B] border border-[#273244] font-body text-[13px] font-bold text-[#F1F5F9] hover:bg-[#1F2937] disabled:opacity-50"
+              >
+                Sign out other devices
+              </button>
+              <button
+                type="button"
+                disabled={sessionBusy}
+                onClick={() => handleSessionAction("revoke_all")}
+                className="cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#450A0A] border border-[#F87171]/30 font-body text-[13px] font-bold text-[#FCA5A5] hover:bg-[#7F1D1D]/60 disabled:opacity-60"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign out everywhere
+              </button>
+            </div>
+          </div>
+
+          {jwtSummary && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl bg-[#171F2B] border border-[#273244] flex flex-col gap-1">
+                <span className="font-label text-[11px] font-bold text-[#94A3B8] inline-flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  JWT Algorithm &amp; Issuer
+                </span>
+                <span className="font-mono text-[13px] text-[#34D399]">
+                  {jwtSummary.alg} · {jwtSummary.iss}
+                </span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#171F2B] border border-[#273244] flex flex-col gap-1">
+                <span className="font-label text-[11px] font-bold text-[#94A3B8]">
+                  Current Token ID (jti)
+                </span>
+                <span className="font-mono text-[13px] text-[#F1F5F9] truncate">
+                  {jwtSummary.jti}
+                </span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#171F2B] border border-[#273244] flex flex-col gap-1">
+                <span className="font-label text-[11px] font-bold text-[#94A3B8]">
+                  JWT Expiration
+                </span>
+                <span className="font-mono text-[13px] text-[#F1F5F9]">
+                  {jwtSummary.expiresAt.slice(0, 19).replace("T", " ")} UTC
+                </span>
+              </div>
+            </div>
+          )}
+
+          {sessionNotice && (
+            <span className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[#34D399]">
+              <CheckCircle2 className="w-4 h-4" /> {sessionNotice}
+            </span>
+          )}
+
+          <div className="flex flex-col gap-2.5">
+            {sessions.map((s) => (
+              <div
+                key={s.id}
+                className="p-3.5 rounded-xl bg-[#171F2B] border border-[#273244] flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-body text-[14px] font-bold text-[#F1F5F9] truncate max-w-md">
+                      {s.userAgent}
+                    </span>
+                    {s.isCurrent && (
+                      <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#064E3B] text-[#34D399]">
+                        CURRENT SESSION
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono text-[12px] text-[#94A3B8]">
+                    IP: {s.ipAddress} · Last active:{" "}
+                    {s.lastSeenAt.slice(0, 19).replace("T", " ")} UTC · SID:{" "}
+                    {s.id.slice(0, 8)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  disabled={sessionBusy}
+                  onClick={() => handleRevokeSession(s.id)}
+                  className="cursor-pointer px-3.5 py-1.5 rounded-full bg-[#121821] border border-[#273244] font-body text-[12px] font-bold text-[#FCA5A5] hover:bg-[#450A0A] disabled:opacity-50"
+                >
+                  {s.isCurrent ? "Sign out" : "Revoke"}
+                </button>
+              </div>
+            ))}
+          </div>
         </section>
       )}
 

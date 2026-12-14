@@ -22,8 +22,18 @@ function SignInContent() {
 
   const oauthError = searchParams.get("error");
   const requestedTicker = searchParams.get("ticker")?.trim().toUpperCase() || "";
+  const rawNext = searchParams.get("next")?.trim() || "";
+  const safeNext =
+    rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
 
   const postAuthTarget = (customNameSet?: boolean) => {
+    if (safeNext && customNameSet) {
+      return safeNext;
+    }
+    if (safeNext) {
+      const separator = safeNext.includes("?") ? "&" : "?";
+      return `${safeNext}${separator}setName=1`;
+    }
     const qs = new URLSearchParams();
     if (!customNameSet) qs.set("setName", "1");
     if (requestedTicker) qs.set("ticker", requestedTicker);
