@@ -18,21 +18,32 @@ import { useStockMind } from "@/context/StockMindContext";
 function SignInContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { refreshWorkspace, adminEmail } = useStockMind();
+  const { refreshWorkspace } = useStockMind();
 
   const oauthError = searchParams.get("error");
   const requestedTicker = searchParams.get("ticker")?.trim().toUpperCase() || "";
   const rawNext = searchParams.get("next")?.trim() || "";
-  const safeNext =
-    rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "";
+  const internalOrigin = "https://lucidtrade.local";
+  let safeNext = "";
+  if (rawNext.startsWith("/")) {
+    try {
+      const parsedNext = new URL(rawNext, internalOrigin);
+      if (parsedNext.origin === internalOrigin) {
+        safeNext = `${parsedNext.pathname}${parsedNext.search}${parsedNext.hash}`;
+      }
+    } catch {
+      safeNext = "";
+    }
+  }
 
   const postAuthTarget = (customNameSet?: boolean) => {
     if (safeNext && customNameSet) {
       return safeNext;
     }
     if (safeNext) {
-      const separator = safeNext.includes("?") ? "&" : "?";
-      return `${safeNext}${separator}setName=1`;
+      const dest = new URL(safeNext, internalOrigin);
+      dest.searchParams.set("setName", "1");
+      return `${dest.pathname}${dest.search}${dest.hash}`;
     }
     const qs = new URLSearchParams();
     if (!customNameSet) qs.set("setName", "1");
@@ -171,7 +182,7 @@ function SignInContent() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={adminEmail}
+                  placeholder="you@example.com"
                   className="w-full pl-10 pr-3.5 py-2.5 rounded-lg bg-[#121821] border border-[#273244] font-body text-[16px] text-[#F1F5F9] placeholder:text-[#94A3B8]/60 focus:outline-none focus:border-[#D97706] focus:ring-1 focus:ring-[#D97706]"
                 />
               </div>
@@ -245,7 +256,7 @@ function SignInContent() {
             onClick={handleDemoSignIn}
             className="w-full cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#171F2B] text-[#94A3B8] border border-[#273244] font-body text-[13px] font-bold hover:bg-[#1F2937] disabled:opacity-60"
           >
-            Continue in local workspace ({adminEmail})
+            Continue in local demo workspace (demo@lucidtrade.local)
           </button>
 
           <p className="font-body text-[14px] text-[#94A3B8] text-center pt-2 border-t border-[#273244]">

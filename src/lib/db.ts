@@ -27,10 +27,23 @@ export interface DbUserRow {
   name: string;
   password_hash: string | null;
   provider: AuthUser["provider"];
+  role?: "user" | "admin";
   avatar_url: string | null;
   custom_name_set: number;
   created_at: string;
   last_login_at: string;
+}
+
+export interface DbAuditLogRow {
+  id: string;
+  user_id: string | null;
+  action: string;
+  status: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  request_id: string | null;
+  details_json: string | null;
+  created_at: string;
 }
 
 export interface DbSessionRow {
@@ -88,6 +101,7 @@ function initSqliteSchema(db: DatabaseSync): void {
       name TEXT NOT NULL,
       password_hash TEXT,
       provider TEXT NOT NULL DEFAULT 'email',
+      role TEXT NOT NULL DEFAULT 'user',
       avatar_url TEXT,
       custom_name_set INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
@@ -207,6 +221,20 @@ function initSqliteSchema(db: DatabaseSync): void {
       call_count INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (usage_date, provider)
     );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      status TEXT NOT NULL,
+      ip_address TEXT,
+      user_agent TEXT,
+      request_id TEXT,
+      details_json TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id, created_at DESC);
   `);
 
   const userCols = db.prepare("PRAGMA table_info(users)").all() as Array<{
@@ -216,6 +244,15 @@ function initSqliteSchema(db: DatabaseSync): void {
     db.exec(
       "ALTER TABLE users ADD COLUMN custom_name_set INTEGER NOT NULL DEFAULT 0"
     );
+  }
+  if (!userCols.some((col) => col.name === "role")) {
+    db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+    const adminEmail = (
+      process.env.APP_ADMIN_EMAIL?.trim() || "divyeshlaptopa15@gmail.com"
+    ).toLowerCase();
+    db.prepare(
+      "UPDATE users SET role = 'admin' WHERE lower(email) = lower(?) AND password_hash IS NOT NULL"
+    ).run(adminEmail);
   }
 
   const jobCols = db.prepare("PRAGMA table_info(research_jobs)").all() as Array<{
@@ -246,6 +283,12 @@ function initSqliteSchema(db: DatabaseSync): void {
 }
 
 async function initPostgresSchema(pool: Pool): Promise<void> {
+  const roleColCheck = await pool.query(
+    `SELECT 1 FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'role'`
+  );
+  const usersMissingRoleBefore = (roleColCheck.rowCount ?? 0) === 0;
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -253,6 +296,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       name TEXT NOT NULL,
       password_hash TEXT,
       provider TEXT NOT NULL DEFAULT 'email',
+      role TEXT NOT NULL DEFAULT 'user',
       avatar_url TEXT,
       custom_name_set INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
@@ -260,6 +304,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     );
 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_name_set INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
 
     CREATE TABLE IF NOT EXISTS sessions (
       id TEXT PRIMARY KEY,
@@ -381,7 +426,31 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       call_count INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (usage_date, provider)
     );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      action TEXT NOT NULL,
+      status TEXT NOT NULL,
+      ip_address TEXT,
+      user_agent TEXT,
+      request_id TEXT,
+      details_json TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id, created_at DESC);
   `);
+
+  if (usersMissingRoleBefore) {
+    const adminEmail = (
+      process.env.APP_ADMIN_EMAIL?.trim() || "divyeshlaptopa15@gmail.com"
+    ).toLowerCase();
+    await pool.query(
+      "UPDATE users SET role = 'admin' WHERE lower(email) = lower($1) AND password_hash IS NOT NULL",
+      [adminEmail]
+    );
+  }
 }
 
 function getSqliteDb(): DatabaseSync {
@@ -602,6 +671,7 @@ export async function touchSessionActivity(sessionId: string): Promise<void> {
 
 export async function rotateSessionToken(params: {
   sessionId: string;
+  expectedJti: string;
   jti: string;
   tokenHash: string;
   expiresAt: string;
@@ -610,8 +680,40 @@ export async function rotateSessionToken(params: {
   const changes = await execute(
     `UPDATE sessions
      SET jti = ?, token_hash = ?, expires_at = ?, last_seen_at = ?
-     WHERE id = ? AND revoked_at IS NULL`,
-    [params.jti, params.tokenHash, params.expiresAt, now, params.sessionId]
+     WHERE id = ? AND jti = ? AND revoked_at IS NULL`,
+    [
+      params.jti,
+      params.tokenHash,
+      params.expiresAt,
+      now,
+      params.sessionId,
+      params.expectedJti,
+    ]
+  );
+  return changes > 0;
+}
+
+export async function revokeExpiredSessionIfUnchanged(params: {
+  userId: string;
+  sessionId: string;
+  expectedJti: string | null;
+  expectedExpiresAt: string;
+}): Promise<boolean> {
+  const now = new Date().toISOString();
+  const changes = await execute(
+    `UPDATE sessions
+     SET revoked_at = ?
+     WHERE id = ? AND user_id = ? AND revoked_at IS NULL
+       AND expires_at = ? AND expires_at < ?
+       AND COALESCE(jti, '') = COALESCE(?, '')`,
+    [
+      now,
+      params.sessionId,
+      params.userId,
+      params.expectedExpiresAt,
+      now,
+      params.expectedJti ?? "",
+    ]
   );
   return changes > 0;
 }
@@ -707,22 +809,95 @@ export async function seedStarterWorkspaceForUser(
   );
 }
 
+function resolveUserRole(email: string): "user" | "admin" {
+  const adminEmail = (
+    process.env.APP_ADMIN_EMAIL?.trim() || "divyeshlaptopa15@gmail.com"
+  ).toLowerCase();
+  return email.trim().toLowerCase() === adminEmail ? "admin" : "user";
+}
+
+export async function recordAuditLog(params: {
+  userId?: string | null;
+  action: string;
+  status: "SUCCESS" | "FAILURE" | "BLOCKED";
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  requestId?: string | null;
+  details?: Record<string, unknown>;
+}): Promise<void> {
+  try {
+    await execute(
+      `INSERT INTO audit_logs (
+        id, user_id, action, status, ip_address, user_agent, request_id, details_json, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        crypto.randomUUID(),
+        params.userId ?? null,
+        params.action,
+        params.status,
+        params.ipAddress ?? null,
+        params.userAgent ?? null,
+        params.requestId ?? null,
+        params.details ? JSON.stringify(params.details) : null,
+        new Date().toISOString(),
+      ]
+    );
+  } catch {
+    // Audit logging must not crash primary request flow
+  }
+}
+
+export async function listUserAuditLogs(
+  userId: string,
+  limit = 15
+): Promise<DbAuditLogRow[]> {
+  return queryAll<DbAuditLogRow>(
+    "SELECT * FROM audit_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+    [userId, limit]
+  );
+}
+
+export async function syncAdminRoleForVerifiedPasswordAccount(
+  userId: string,
+  email: string
+): Promise<DbUserRow | null> {
+  const targetRole = resolveUserRole(email);
+  if (targetRole === "admin") {
+    await execute(
+      "UPDATE users SET role = 'admin' WHERE id = ? AND password_hash IS NOT NULL AND role != 'admin'",
+      [userId]
+    );
+  }
+  return findUserById(userId);
+}
+
 export async function upsertOAuthUser(params: {
   email: string;
   name: string;
   provider: AuthUser["provider"];
   avatarUrl?: string | null;
+  verifiedEmail?: boolean;
 }): Promise<DbUserRow> {
   const now = new Date().toISOString();
   const normalizedEmail = params.email.trim().toLowerCase();
+  const canGrantAdmin =
+    params.provider === "google" && params.verifiedEmail === true;
+  const role: "user" | "admin" = canGrantAdmin
+    ? resolveUserRole(normalizedEmail)
+    : "user";
   const existing = await findUserByEmail(normalizedEmail);
 
   if (existing) {
+    const nextRole: "user" | "admin" =
+      existing.role === "admin" && params.provider !== "demo"
+        ? "admin"
+        : role;
     await execute(
-      "UPDATE users SET name = CASE WHEN custom_name_set = 1 THEN name ELSE ? END, provider = ?, avatar_url = COALESCE(?, avatar_url), last_login_at = ? WHERE id = ?",
+      "UPDATE users SET name = CASE WHEN custom_name_set = 1 THEN name ELSE ? END, provider = ?, role = ?, avatar_url = COALESCE(?, avatar_url), last_login_at = ? WHERE id = ?",
       [
         params.name.trim() || existing.name,
         params.provider,
+        nextRole,
         params.avatarUrl ?? null,
         now,
         existing.id,
@@ -733,12 +908,13 @@ export async function upsertOAuthUser(params: {
 
   const id = crypto.randomUUID();
   await execute(
-    "INSERT INTO users (id, email, name, password_hash, provider, avatar_url, custom_name_set, created_at, last_login_at) VALUES (?, ?, ?, NULL, ?, ?, 0, ?, ?)",
+    "INSERT INTO users (id, email, name, password_hash, provider, role, avatar_url, custom_name_set, created_at, last_login_at) VALUES (?, ?, ?, NULL, ?, ?, ?, 0, ?, ?)",
     [
       id,
       normalizedEmail,
       params.name.trim() || "Lucid Trade AI Researcher",
       params.provider,
+      role,
       params.avatarUrl ?? null,
       now,
       now,
@@ -758,13 +934,17 @@ export async function createEmailUser(params: {
   const now = new Date().toISOString();
   const id = crypto.randomUUID();
   const customFlag = params.customNameSet ? 1 : 0;
+  const normalizedEmail = params.email.trim().toLowerCase();
+  // Unverified public email signups must always start with standard 'user' role
+  const role: "user" | "admin" = "user";
   await execute(
-    "INSERT INTO users (id, email, name, password_hash, provider, avatar_url, custom_name_set, created_at, last_login_at) VALUES (?, ?, ?, ?, 'email', NULL, ?, ?, ?)",
+    "INSERT INTO users (id, email, name, password_hash, provider, role, avatar_url, custom_name_set, created_at, last_login_at) VALUES (?, ?, ?, ?, 'email', ?, NULL, ?, ?, ?)",
     [
       id,
-      params.email.trim().toLowerCase(),
+      normalizedEmail,
       params.name.trim(),
       params.passwordHash,
+      role,
       customFlag,
       now,
       now,

@@ -1,10 +1,18 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, KeyRound, LogOut, RefreshCw, Shield } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  KeyRound,
+  LogOut,
+  RefreshCw,
+  Shield,
+} from "lucide-react";
 import { WorkspaceShell } from "@/components/AppShell";
 import { useStockMind } from "@/context/StockMindContext";
+import { extractApiErrorMessage } from "@/lib/format";
 import type { ProviderStatus } from "@/types/stock";
 
 interface JwtSummary {
@@ -13,6 +21,7 @@ interface JwtSummary {
   jti: string;
   iss: string;
   aud: string;
+  role?: string;
   issuedAt: string;
   expiresAt: string;
   provider: string;
@@ -26,6 +35,35 @@ interface SessionItem {
   lastSeenAt: string;
   expiresAt: string;
   isCurrent: boolean;
+}
+
+interface AuditLogItem {
+  id: string;
+  action: string;
+  status: string;
+  ipAddress: string;
+  requestId?: string | null;
+  createdAt: string;
+}
+
+interface SessionsResponseBody {
+  error?: unknown;
+  jwt?: JwtSummary;
+  sessions?: SessionItem[];
+  auditLogs?: AuditLogItem[];
+  revokedCount?: number;
+  signedOut?: boolean;
+  revokedCurrent?: boolean;
+}
+
+async function readJsonSafely(
+  res: Response
+): Promise<SessionsResponseBody | null> {
+  try {
+    return (await res.json()) as SessionsResponseBody;
+  } catch {
+    return null;
+  }
 }
 
 export default function SettingsDataControlsPage() {
@@ -44,21 +82,34 @@ export default function SettingsDataControlsPage() {
 
   const [jwtSummary, setJwtSummary] = useState<JwtSummary | null>(null);
   const [sessions, setSessions] = useState<SessionItem[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [sessionBusy, setSessionBusy] = useState(false);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const sessionRequestGenRef = useRef(0);
 
   const loadSessions = useCallback(async () => {
+    const reqGen = ++sessionRequestGenRef.current;
+    setSessionError(null);
     try {
       const res = await fetch("/api/auth/sessions", { cache: "no-store" });
-      if (!res.ok) return;
-      const json = (await res.json()) as {
-        jwt?: JwtSummary;
-        sessions?: SessionItem[];
-      };
+      const json = await readJsonSafely(res);
+      if (reqGen !== sessionRequestGenRef.current) return;
+      if (!res.ok || !json) {
+        setSessionError(
+          extractApiErrorMessage(
+            json,
+            `Unable to load active sessions (HTTP ${res.status}).`
+          )
+        );
+        return;
+      }
       if (json.jwt) setJwtSummary(json.jwt);
       if (Array.isArray(json.sessions)) setSessions(json.sessions);
+      if (Array.isArray(json.auditLogs)) setAuditLogs(json.auditLogs);
     } catch {
-      // ignore transient errors
+      if (reqGen !== sessionRequestGenRef.current) return;
+      setSessionError("Network error while loading active sessions.");
     }
   }, []);
 
@@ -71,21 +122,27 @@ export default function SettingsDataControlsPage() {
   const handleSessionAction = async (
     action: "refresh" | "revoke_others" | "revoke_all"
   ) => {
+    const reqGen = ++sessionRequestGenRef.current;
     setSessionBusy(true);
     setSessionNotice(null);
+    setSessionError(null);
     try {
       const res = await fetch("/api/auth/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action }),
       });
-      const json = (await res.json()) as {
-        jwt?: JwtSummary;
-        sessions?: SessionItem[];
-        revokedCount?: number;
-        signedOut?: boolean;
-      };
-      if (!res.ok) return;
+      const json = await readJsonSafely(res);
+      if (reqGen !== sessionRequestGenRef.current) return;
+      if (!res.ok || !json) {
+        setSessionError(
+          extractApiErrorMessage(
+            json,
+            `Session action failed (HTTP ${res.status}).`
+          )
+        );
+        return;
+      }
       if (json.signedOut) {
         await signOut();
         router.push("/login");
@@ -99,24 +156,35 @@ export default function SettingsDataControlsPage() {
           : `Signed out ${json.revokedCount ?? 0} other session(s).`
       );
       setTimeout(() => setSessionNotice(null), 3500);
+    } catch {
+      if (reqGen !== sessionRequestGenRef.current) return;
+      setSessionError("Network error while updating session.");
     } finally {
       setSessionBusy(false);
     }
   };
 
   const handleRevokeSession = async (id: string) => {
+    const reqGen = ++sessionRequestGenRef.current;
     setSessionBusy(true);
     setSessionNotice(null);
+    setSessionError(null);
     try {
       const res = await fetch(
         `/api/auth/sessions?id=${encodeURIComponent(id)}`,
         { method: "DELETE" }
       );
-      const json = (await res.json()) as {
-        revokedCurrent?: boolean;
-        sessions?: SessionItem[];
-      };
-      if (!res.ok) return;
+      const json = await readJsonSafely(res);
+      if (reqGen !== sessionRequestGenRef.current) return;
+      if (!res.ok || !json) {
+        setSessionError(
+          extractApiErrorMessage(
+            json,
+            `Could not revoke session (HTTP ${res.status}).`
+          )
+        );
+        return;
+      }
       if (json.revokedCurrent) {
         await signOut();
         router.push("/login");
@@ -125,6 +193,9 @@ export default function SettingsDataControlsPage() {
       if (Array.isArray(json.sessions)) setSessions(json.sessions);
       setSessionNotice("Session revoked.");
       setTimeout(() => setSessionNotice(null), 3000);
+    } catch {
+      if (reqGen !== sessionRequestGenRef.current) return;
+      setSessionError("Network error while revoking session.");
     } finally {
       setSessionBusy(false);
     }
@@ -336,6 +407,15 @@ export default function SettingsDataControlsPage() {
               <CheckCircle2 className="w-4 h-4" /> {sessionNotice}
             </span>
           )}
+          {sessionError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 p-3 rounded-lg bg-[#450A0A] border border-[#F87171]/30 text-[13px] text-[#FCA5A5]"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{sessionError}</span>
+            </div>
+          )}
 
           <div className="flex flex-col gap-2.5">
             {sessions.map((s) => (
@@ -371,6 +451,44 @@ export default function SettingsDataControlsPage() {
               </div>
             ))}
           </div>
+
+          {auditLogs.length > 0 && (
+            <div className="pt-3 border-t border-[#273244] flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <span className="font-label text-[12px] font-bold text-[#94A3B8] uppercase tracking-[0.5px]">
+                  Recent Security Audit Trail
+                </span>
+                <span className="font-mono text-[11px] text-[#22D3EE]">
+                  ROLE: {(user.role ?? "user").toUpperCase()}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {auditLogs.slice(0, 6).map((log) => (
+                  <div
+                    key={log.id}
+                    className="px-3 py-2 rounded-lg bg-[#0B0F14] border border-[#273244]/80 flex flex-wrap items-center justify-between gap-2 text-[12px] font-mono"
+                  >
+                    <span className="text-[#F1F5F9]">
+                      {log.action}{" "}
+                      <span
+                        className={
+                          log.status === "SUCCESS"
+                            ? "text-[#34D399]"
+                            : "text-[#F87171]"
+                        }
+                      >
+                        [{log.status}]
+                      </span>
+                    </span>
+                    <span className="text-[#94A3B8]">
+                      {log.ipAddress} ·{" "}
+                      {log.createdAt.slice(0, 19).replace("T", " ")} UTC
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
       )}
 

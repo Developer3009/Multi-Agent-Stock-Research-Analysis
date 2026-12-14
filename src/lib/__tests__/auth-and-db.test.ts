@@ -26,6 +26,7 @@ import {
   getUserProviderMode,
   getUserResearchJobWithReport,
   insertUserResearchJob,
+  listActiveUserSessions,
   listUserResearchJobs,
   listUserWatchlist,
   removeUserWatchlistItem,
@@ -165,6 +166,10 @@ describe("Auth helpers and SQLite persistence", () => {
     expect(revokedOne).toBe(true);
     expect(await getUserFromCookieValue(s2.cookieValue)).toBeNull();
     expect((await getUserFromCookieValue(s1.cookieValue))?.id).toBe(user.id);
+    const activeAfterSingleRevoke = await listActiveUserSessions(user.id);
+    expect(new Set(activeAfterSingleRevoke.map((r) => r.id))).toEqual(
+      new Set([s1.sessionId, s3.sessionId])
+    );
 
     const revokedOthers = await revokeOtherUserSessionsAndBlacklist(
       user.id,

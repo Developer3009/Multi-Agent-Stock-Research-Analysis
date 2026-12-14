@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildQuantAnalysis } from "@/lib/analysis";
+import {
+  applyRateLimitHeaders,
+  checkRateLimit,
+  createRateLimitErrorResponse,
+  getClientIp,
+} from "@/lib/rate-limit";
+import { verifySameOrigin } from "@/lib/security";
 import type {
   FundamentalScorecard,
   SentimentSummary,
@@ -108,6 +115,18 @@ async function generateWithOpenAI(
 }
 
 export async function POST(request: NextRequest) {
+  const csrfError = verifySameOrigin(request);
+  if (csrfError) return csrfError;
+
+  const rl = await checkRateLimit({
+    key: `ai:analyze:${getClientIp(request)}`,
+    limit: 20,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return createRateLimitErrorResponse(rl);
+  }
+
   let body: AnalyzeRequestBody;
   try {
     body = (await request.json()) as AnalyzeRequestBody;
@@ -161,5 +180,5 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  return NextResponse.json(base);
+  return applyRateLimitHeaders(NextResponse.json(base), rl);
 }

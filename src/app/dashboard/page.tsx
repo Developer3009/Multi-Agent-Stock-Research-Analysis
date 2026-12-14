@@ -219,10 +219,11 @@ function DashboardContent() {
         typeof crypto !== "undefined" && "randomUUID" in crypto
           ? crypto.randomUUID()
           : `${targetSymbol}-${Date.now()}`;
-      const res = await fetch("/api/v1/research", {
+      const res = await fetch("/api/v1/research?stream=1", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          Accept: "text/event-stream",
           "Idempotency-Key": idempotencyKey,
         },
         body: JSON.stringify({
@@ -233,12 +234,79 @@ function DashboardContent() {
           mode: providerMode as ProviderMode,
         }),
       });
-      const json = (await res.json()) as {
+
+      type ResearchResponseShape = {
         error?: unknown;
         job?: ResearchJobRecord;
         report?: StockDetailPayload;
         dailyQuotaUsed?: number;
       };
+
+      let json: ResearchResponseShape = {};
+
+      if (res.headers.get("content-type")?.includes("text/event-stream") && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
+
+          for (const frame of frames) {
+            const eventLine = frame
+              .split("\n")
+              .find((l) => l.startsWith("event:"));
+            const dataLine = frame
+              .split("\n")
+              .find((l) => l.startsWith("data:"));
+            if (!dataLine) continue;
+            const eventName = eventLine?.slice(6).trim() || "message";
+            const parsedData = JSON.parse(dataLine.slice(5).trim());
+
+            if (eventName === "progress") {
+              const ev = parsedData as {
+                agent?: string;
+                status?: string;
+                detail?: string;
+              };
+              if (ev.agent === "MARKET_DATA") {
+                updateStage(1, {
+                  detail: ev.detail || "Fetched market data",
+                  state: ev.status === "DONE" ? "DONE" : "RUNNING",
+                });
+                if (ev.status === "DONE") {
+                  updateStage(2, {
+                    detail: includeFilings ? "SEC EDGAR synced" : "Skipped",
+                    state: "DONE",
+                  });
+                }
+              } else if (ev.agent && ev.agent !== "CITATION_GATE") {
+                updateStage(3, {
+                  detail: `${ev.agent}: ${ev.detail || ev.status}`,
+                  state: "RUNNING",
+                });
+              } else if (ev.agent === "CITATION_GATE") {
+                updateStage(4, {
+                  detail: ev.detail || "Citations validated",
+                  state: "DONE",
+                });
+              }
+            } else if (eventName === "complete") {
+              json = parsedData as ResearchResponseShape;
+            } else if (eventName === "error") {
+              throw new Error(
+                extractApiErrorMessage(parsedData, "Pipeline failed.")
+              );
+            }
+          }
+        }
+      } else {
+        json = (await res.json()) as ResearchResponseShape;
+      }
 
       if (!res.ok || !json.job || !json.report) {
         throw new Error(

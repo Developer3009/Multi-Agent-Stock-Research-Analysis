@@ -7,6 +7,7 @@ export interface JwtSessionClaims {
   jti: string;
   email?: string;
   provider?: string;
+  role?: "user" | "admin";
   iss: string;
   aud: string;
   iat: number;
@@ -16,11 +17,33 @@ export interface JwtSessionClaims {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
+const globalForJwt = globalThis as unknown as {
+  __lucidTradeDevJwtSecret?: string;
+};
+
 export function getJwtAuthSecret(): string {
-  return (
-    process.env.AUTH_SECRET?.trim() ||
-    "stockmind-dev-fallback-secret-change-in-env"
-  );
+  const configured = process.env.AUTH_SECRET?.trim();
+  if (configured) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "AUTH_SECRET environment variable must be configured and non-blank in production."
+    );
+  }
+  if (process.env.NODE_ENV === "test") {
+    throw new Error(
+      "AUTH_SECRET must be explicitly configured in test environments."
+    );
+  }
+  if (!globalForJwt.__lucidTradeDevJwtSecret) {
+    const bytes = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(bytes);
+    globalForJwt.__lucidTradeDevJwtSecret = Array.from(bytes, (b) =>
+      b.toString(16).padStart(2, "0")
+    ).join("");
+  }
+  return globalForJwt.__lucidTradeDevJwtSecret;
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -87,6 +110,7 @@ export async function signSessionJwt(
     jti?: string;
     email?: string;
     provider?: string;
+    role?: "user" | "admin";
   },
   ttlSeconds = 7 * 24 * 60 * 60,
   secret = getJwtAuthSecret()
@@ -98,6 +122,7 @@ export async function signSessionJwt(
     jti: claims.jti ?? globalThis.crypto.randomUUID(),
     ...(claims.email ? { email: claims.email } : {}),
     ...(claims.provider ? { provider: claims.provider } : {}),
+    ...(claims.role ? { role: claims.role } : {}),
     iss: JWT_ISSUER,
     aud: JWT_AUDIENCE,
     iat: nowSec,

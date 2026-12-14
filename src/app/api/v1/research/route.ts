@@ -1,8 +1,11 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { runMultiAgentResearch } from "@/lib/agents/orchestrator";
+import {
+  runMultiAgentResearch,
+  type AgentProgressEvent,
+} from "@/lib/agents/orchestrator";
 import { createApiErrorResponse } from "@/lib/api-error";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAuthenticatedUser, recordSecurityAudit } from "@/lib/auth";
 import {
   countTodayUserResearchJobs,
   getResearchJobByIdempotencyKey,
@@ -10,7 +13,15 @@ import {
   insertUserResearchJob,
 } from "@/lib/db";
 import { getStockAnalysisPayload } from "@/lib/market-data/provider";
+import {
+  applyRateLimitHeaders,
+  checkRateLimit,
+  createRateLimitErrorResponse,
+  getClientIp,
+} from "@/lib/rate-limit";
 import { acquireIdempotencyLock } from "@/lib/redis";
+import { verifySameOrigin } from "@/lib/security";
+import { normalizeTickerSymbol, parseJsonBody } from "@/lib/validate";
 import type {
   ProviderMode,
   ResearchJobRecord,
@@ -22,7 +33,14 @@ const DAILY_QUOTA_LIMIT = Number(
   process.env.MAX_REPORTS_PER_USER_PER_DAY || "3"
 );
 
+function formatSseFrame(event: string, data: unknown): string {
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+}
+
 export async function POST(request: NextRequest) {
+  const csrfError = verifySameOrigin(request);
+  if (csrfError) return csrfError;
+
   const user = await getAuthenticatedUser(request);
   if (!user) {
     return createApiErrorResponse({
@@ -32,7 +50,19 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  let body: {
+  const rl = await checkRateLimit({
+    key: `research:burst:${user.id}:${getClientIp(request)}`,
+    limit: 12,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) {
+    return createRateLimitErrorResponse(
+      rl,
+      "Too many concurrent research requests. Please wait a minute."
+    );
+  }
+
+  const parsedBody = await parseJsonBody<{
     ticker?: string;
     periodDays?: number;
     period_days?: number;
@@ -41,16 +71,19 @@ export async function POST(request: NextRequest) {
     include_news?: boolean;
     mode?: ProviderMode | "live" | "demo";
     idempotencyKey?: string;
-  };
-  try {
-    body = (await request.json()) as typeof body;
-  } catch {
+  }>(request);
+  if (!parsedBody.ok) {
     return createApiErrorResponse({
       status: 400,
       code: "invalid_request",
-      message: "Invalid JSON payload.",
+      message: parsedBody.error,
     });
   }
+  const body = parsedBody.data;
+
+  const wantsStream =
+    request.nextUrl.searchParams.get("stream") === "1" ||
+    request.headers.get("accept")?.includes("text/event-stream");
 
   const headerIdemKey = request.headers.get("idempotency-key")?.trim();
   const idempotencyKey =
@@ -69,7 +102,7 @@ export async function POST(request: NextRequest) {
       idempotencyKey
     );
     if (existing && existing.report) {
-      return NextResponse.json({
+      const replayPayload = {
         job: existing.job,
         report: existing.report,
         markdown: existing.markdown,
@@ -78,7 +111,16 @@ export async function POST(request: NextRequest) {
         dailyQuotaUsed: await countTodayUserResearchJobs(user.id),
         dailyQuotaLimit: DAILY_QUOTA_LIMIT,
         idempotentReplay: true,
-      });
+      };
+      if (wantsStream) {
+        return new NextResponse(formatSseFrame("complete", replayPayload), {
+          headers: {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-transform",
+          },
+        });
+      }
+      return applyRateLimitHeaders(NextResponse.json(replayPayload), rl);
     }
     const locked = await acquireIdempotencyLock(user.id, idempotencyKey, 60);
     if (!locked) {
@@ -90,8 +132,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const rawTicker = body.ticker?.trim().toUpperCase() || "";
-  if (!/^[A-Z0-9.-]{1,10}$/.test(rawTicker)) {
+  const rawTicker = normalizeTickerSymbol(body.ticker);
+  if (!rawTicker) {
     return createApiErrorResponse({
       status: 400,
       code: "invalid_request",
@@ -154,55 +196,84 @@ export async function POST(request: NextRequest) {
 
   const startMs = performance.now();
   const jobId = `job_${crypto.randomBytes(4).toString("hex")}`;
-  const rawReport = await getStockAnalysisPayload(rawTicker, timeframe, mode);
-  const orchestrated = await runMultiAgentResearch({
-    jobId,
-    payload: rawReport,
-    includeFilings,
-  });
-  const report = orchestrated.payload;
-  const stageRuns = orchestrated.stageRuns;
 
-  const completedAt = new Date().toISOString();
-  const elapsed = Math.max(
-    0.4,
-    Number(((performance.now() - startMs) / 1000).toFixed(1))
-  );
+  const finalizeAndPersist = async (
+    onProgress?: (ev: AgentProgressEvent) => void
+  ) => {
+    const rawReport = await getStockAnalysisPayload(rawTicker, timeframe, mode);
+    onProgress?.({
+      stage: "supervisor",
+      agent: "MARKET_DATA",
+      status: "DONE",
+      detail: `${rawReport.bars.length} ${rawReport.source} bars (${
+        rawReport.fundamentals.cik
+          ? `CIK ${rawReport.fundamentals.cik}`
+          : "EDGAR-ready"
+      })`,
+      timestamp: new Date().toISOString(),
+    });
 
-  const sourceDocs = report.sourceDocuments ?? [];
-  const hasWarnings = orchestrated.warnings.length > 0;
-  const status: ResearchJobRecord["status"] =
-    !includeFilings || hasWarnings || report.source === "simulated"
-      ? "PARTIAL"
-      : "COMPLETED";
+    const orchestrated = await runMultiAgentResearch({
+      jobId,
+      payload: rawReport,
+      includeFilings,
+      onProgress,
+    });
+    const report = orchestrated.payload;
+    const stageRuns = orchestrated.stageRuns;
 
-  const job: ResearchJobRecord = {
-    id: jobId,
-    symbol: report.quote.symbol,
-    companyName: report.quote.name,
-    periodDays,
-    timeframe,
-    status,
-    citationsCount: sourceDocs.length || 1 + report.news.length,
-    wallTimeSec: elapsed,
-    dataAsOf: `${report.dataQuality?.dataAsOf ?? new Date().toISOString().slice(0, 10)} EOD`,
-    source: report.source,
-    includeFilings,
-    createdAt: completedAt,
-  };
+    const completedAt = new Date().toISOString();
+    const elapsed = Math.max(
+      0.4,
+      Number(((performance.now() - startMs) / 1000).toFixed(1))
+    );
 
-  await insertUserResearchJob({
-    userId: user.id,
-    job,
-    report,
-    markdown: report.markdown ?? null,
-    sourceDocuments: sourceDocs,
-    stageRuns,
-    idempotencyKey,
-  });
+    const sourceDocs = report.sourceDocuments ?? [];
+    const hasWarnings = orchestrated.warnings.length > 0;
+    const status: ResearchJobRecord["status"] =
+      !includeFilings || hasWarnings || report.source === "simulated"
+        ? "PARTIAL"
+        : "COMPLETED";
 
-  return NextResponse.json(
-    {
+    const job: ResearchJobRecord = {
+      id: jobId,
+      symbol: report.quote.symbol,
+      companyName: report.quote.name,
+      periodDays,
+      timeframe,
+      status,
+      citationsCount: sourceDocs.length || 1 + report.news.length,
+      wallTimeSec: elapsed,
+      dataAsOf: `${report.dataQuality?.dataAsOf ?? new Date().toISOString().slice(0, 10)} EOD`,
+      source: report.source,
+      includeFilings,
+      createdAt: completedAt,
+    };
+
+    await insertUserResearchJob({
+      userId: user.id,
+      job,
+      report,
+      markdown: report.markdown ?? null,
+      sourceDocuments: sourceDocs,
+      stageRuns,
+      idempotencyKey,
+    });
+
+    await recordSecurityAudit({
+      request,
+      userId: user.id,
+      action: "RESEARCH_EXECUTED",
+      status: "SUCCESS",
+      details: {
+        jobId,
+        symbol: report.quote.symbol,
+        engine: report.analysis.engine,
+        streamed: Boolean(wantsStream),
+      },
+    });
+
+    return {
       job,
       report,
       markdown: report.markdown ?? null,
@@ -211,7 +282,56 @@ export async function POST(request: NextRequest) {
       dailyQuotaUsed: usedToday + 1,
       dailyQuotaLimit: DAILY_QUOTA_LIMIT,
       idempotentReplay: false,
-    },
-    { status: 201 }
+    };
+  };
+
+  if (wantsStream) {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(controller) {
+        const send = (event: string, data: unknown) => {
+          controller.enqueue(encoder.encode(formatSseFrame(event, data)));
+        };
+        try {
+          send("progress", {
+            stage: "supervisor",
+            agent: "MARKET_DATA",
+            status: "START",
+            detail: `Fetching ${rawTicker} bars & SEC EDGAR filings`,
+            timestamp: new Date().toISOString(),
+          });
+          const result = await finalizeAndPersist((ev) => {
+            send("progress", ev);
+          });
+          send("complete", result);
+        } catch (err) {
+          send("error", {
+            error: {
+              code: "research_failed",
+              message:
+                err instanceof Error ? err.message : "Research pipeline failed.",
+            },
+          });
+        } finally {
+          controller.close();
+        }
+      },
+    });
+
+    const sseRes = new NextResponse(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      },
+    });
+    return applyRateLimitHeaders(sseRes, rl);
+  }
+
+  const responsePayload = await finalizeAndPersist();
+  return applyRateLimitHeaders(
+    NextResponse.json(responsePayload, { status: 201 }),
+    rl
   );
 }

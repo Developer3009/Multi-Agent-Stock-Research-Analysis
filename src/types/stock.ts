@@ -72,6 +72,7 @@ export interface AuthUser {
   name: string;
   email: string;
   provider: "email" | "google" | "demo";
+  role?: "user" | "admin";
   signedInAt: string;
   customNameSet?: boolean;
 }

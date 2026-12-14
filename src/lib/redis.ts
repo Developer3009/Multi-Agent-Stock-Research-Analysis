@@ -25,6 +25,7 @@ export function getRedisClient(): Redis | null {
     lazyConnect: true,
     maxRetriesPerRequest: 1,
     connectTimeout: 2000,
+    commandTimeout: 1500,
     enableOfflineQueue: false,
   });
 

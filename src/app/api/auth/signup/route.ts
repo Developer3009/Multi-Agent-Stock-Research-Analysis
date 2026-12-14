@@ -1,42 +1,88 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   attachSessionCookie,
+  getAdminEmail,
   hashPassword,
+  recordSecurityAudit,
   toPublicAuthUser,
 } from "@/lib/auth";
 import { createEmailUser, findUserByEmail } from "@/lib/db";
+import {
+  applyRateLimitHeaders,
+  checkRateLimit,
+  createRateLimitErrorResponse,
+  getClientIp,
+} from "@/lib/rate-limit";
+import { verifySameOrigin } from "@/lib/security";
+import {
+  parseJsonBody,
+  validateDisplayName,
+  validateEmailAddress,
+} from "@/lib/validate";
 
 export async function POST(request: NextRequest) {
-  let body: { name?: string; email?: string; password?: string };
-  try {
-    body = (await request.json()) as {
-      name?: string;
-      email?: string;
-      password?: string;
-    };
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  const csrfError = verifySameOrigin(request);
+  if (csrfError) return csrfError;
+
+  const ip = getClientIp(request);
+  const rl = await checkRateLimit({
+    key: `auth:signup:ip:${ip}`,
+    limit: 6,
+    windowSeconds: 15 * 60,
+  });
+  if (!rl.allowed) {
+    return createRateLimitErrorResponse(
+      rl,
+      "Too many signup attempts. Please wait a few minutes before retrying."
+    );
   }
 
-  const rawName = body.name?.trim() || "";
-  const email = body.email?.trim().toLowerCase() || "";
-  const password = body.password || "";
+  const parsed = await parseJsonBody<{
+    name?: string;
+    email?: string;
+    password?: string;
+  }>(request);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
 
-  if (rawName.length > 0 && (rawName.length < 2 || rawName.length > 60)) {
+  const rawName =
+    typeof parsed.data.name === "string" ? parsed.data.name.trim() : "";
+  const validName = rawName ? validateDisplayName(rawName) : null;
+  const email = validateEmailAddress(parsed.data.email);
+  const password =
+    typeof parsed.data.password === "string" ? parsed.data.password : "";
+
+  if (rawName.length > 0 && !validName) {
     return NextResponse.json(
       { error: "Display name must be between 2 and 60 characters." },
       { status: 400 }
     );
   }
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!email) {
     return NextResponse.json(
       { error: "Please enter a valid email address." },
       { status: 400 }
     );
   }
-  if (password.length < 8) {
+  if (email === getAdminEmail().toLowerCase()) {
+    await recordSecurityAudit({
+      request,
+      action: "AUTH_SIGNUP",
+      status: "BLOCKED",
+      details: { email, reason: "admin_email_requires_verified_oauth" },
+    });
     return NextResponse.json(
-      { error: "Password must be at least 8 characters." },
+      {
+        error:
+          "This administrative email address requires verified Google OAuth sign-in.",
+      },
+      { status: 403 }
+    );
+  }
+  if (password.length < 8 || password.length > 128) {
+    return NextResponse.json(
+      { error: "Password must be between 8 and 128 characters." },
       { status: 400 }
     );
   }
@@ -48,12 +94,20 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const initialName = rawName || email.split("@")[0] || "Researcher";
+  const initialName = validName || email.split("@")[0] || "Researcher";
   const user = await createEmailUser({
     name: initialName,
     email,
     passwordHash: hashPassword(password),
-    customNameSet: rawName.length >= 2,
+    customNameSet: Boolean(validName),
+  });
+
+  await recordSecurityAudit({
+    request,
+    userId: user.id,
+    action: "AUTH_SIGNUP",
+    status: "SUCCESS",
+    details: { provider: "email" },
   });
 
   const response = NextResponse.json(
@@ -61,5 +115,5 @@ export async function POST(request: NextRequest) {
     { status: 201 }
   );
   await attachSessionCookie(response, user.id, request);
-  return response;
+  return applyRateLimitHeaders(response, rl);
 }

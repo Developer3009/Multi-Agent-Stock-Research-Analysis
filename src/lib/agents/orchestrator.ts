@@ -31,6 +31,14 @@ export interface SupervisorComposerOutput {
   evidence_ids: string[];
 }
 
+export interface AgentProgressEvent {
+  stage: "supervisor" | "specialist" | "citation_gate";
+  agent: string;
+  status: "START" | "DONE" | "FALLBACK" | "GATE";
+  detail: string;
+  timestamp: string;
+}
+
 export interface OrchestrationResult {
   payload: StockDetailPayload;
   stageRuns: StageRunRecord[];
@@ -88,8 +96,16 @@ export async function runMultiAgentResearch(params: {
   jobId: string;
   payload: StockDetailPayload;
   includeFilings: boolean;
+  onProgress?: (event: AgentProgressEvent) => void;
 }): Promise<OrchestrationResult> {
-  const { jobId, payload, includeFilings } = params;
+  const { jobId, payload, includeFilings, onProgress } = params;
+  const emit = (event: Omit<AgentProgressEvent, "timestamp">) => {
+    try {
+      onProgress?.({ ...event, timestamp: new Date().toISOString() });
+    } catch {
+      // never fail research due to telemetry observer
+    }
+  };
   const symbol = payload.quote.symbol;
   const sourceDocs: SourceDocumentRecord[] = payload.sourceDocuments ?? [];
   const allowedIds = new Set(sourceDocs.map((d) => d.id));
@@ -101,6 +117,12 @@ export async function runMultiAgentResearch(params: {
     agent: "SUPERVISOR",
     status: "START",
     message: `Starting multi-agent pipeline (sources=${sourceDocs.length}, hermes=${isHermesCliEnabled()}, nim=${isNvidiaNimEnabled()})`,
+  });
+  emit({
+    stage: "supervisor",
+    agent: "SUPERVISOR",
+    status: "START",
+    detail: `Launching 4 specialists (${sourceDocs.length} sources)`,
   });
 
   const evidenceBlock = sourceDocs
@@ -135,6 +157,12 @@ export async function runMultiAgentResearch(params: {
       status: "START",
       message: `Analyzing ${symbol}`,
     });
+    emit({
+      stage: "specialist",
+      agent: agentName.toUpperCase(),
+      status: "START",
+      detail: `Analyzing ${symbol}`,
+    });
 
     if (!aiActive) {
       logAgentActivity({
@@ -143,6 +171,12 @@ export async function runMultiAgentResearch(params: {
         agent: agentName.toUpperCase(),
         status: "FALLBACK",
         message: "LLM disabled; using deterministic calculation engine.",
+      });
+      emit({
+        stage: "specialist",
+        agent: agentName.toUpperCase(),
+        status: "FALLBACK",
+        detail: "Quant metrics computed",
       });
       return { result: null, engine: "quant" };
     }
@@ -167,6 +201,12 @@ export async function runMultiAgentResearch(params: {
         status: "FALLBACK",
         message: "Timed out or unavailable; using deterministic metrics.",
       });
+      emit({
+        stage: "specialist",
+        agent: agentName.toUpperCase(),
+        status: "FALLBACK",
+        detail: "Deterministic fallback",
+      });
       return { result: null, engine: "quant" };
     }
 
@@ -176,6 +216,12 @@ export async function runMultiAgentResearch(params: {
       agent: agentName.toUpperCase(),
       status: "DONE",
       message: `Completed via ${res.engine} in ${res.durationMs}ms`,
+    });
+    emit({
+      stage: "specialist",
+      agent: agentName.toUpperCase(),
+      status: "DONE",
+      detail: `Completed via ${res.engine}`,
     });
     return { result: res.data, engine: res.engine };
   };
@@ -431,6 +477,12 @@ export async function runMultiAgentResearch(params: {
     agent: "CITATION_GATE",
     status: "GATE",
     message: `Validated ${allowedIds.size} sources; engine=${engineUsed}; warnings=${warnings.length}`,
+  });
+  emit({
+    stage: "citation_gate",
+    agent: "CITATION_GATE",
+    status: "GATE",
+    detail: `Validated ${allowedIds.size} sources (${engineUsed})`,
   });
 
   const nextPayload: StockDetailPayload = {

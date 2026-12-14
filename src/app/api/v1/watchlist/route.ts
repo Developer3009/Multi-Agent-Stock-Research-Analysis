@@ -5,6 +5,8 @@ import {
   listUserWatchlist,
   removeUserWatchlistItem,
 } from "@/lib/db";
+import { verifySameOrigin } from "@/lib/security";
+import { normalizeTickerSymbol, parseJsonBody } from "@/lib/validate";
 
 export async function GET(request: NextRequest) {
   const user = await getAuthenticatedUser(request);
@@ -23,24 +25,26 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const csrfError = verifySameOrigin(request);
+  if (csrfError) return csrfError;
+
   const user = await getAuthenticatedUser(request);
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
 
-  let body: { symbol?: string; name?: string; exchange?: string };
-  try {
-    body = (await request.json()) as {
-      symbol?: string;
-      name?: string;
-      exchange?: string;
-    };
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  const parsed = await parseJsonBody<{
+    symbol?: string;
+    name?: string;
+    exchange?: string;
+  }>(request);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
+  const body = parsed.data;
 
-  const symbol = body.symbol?.trim().toUpperCase().replace(/[^A-Z0-9.-]/g, "");
-  if (!symbol || symbol.length > 10) {
+  const symbol = normalizeTickerSymbol(body.symbol);
+  if (!symbol) {
     return NextResponse.json({ error: "Valid ticker symbol is required." }, { status: 400 });
   }
 
@@ -64,6 +68,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const csrfError = verifySameOrigin(request);
+  if (csrfError) return csrfError;
+
   const user = await getAuthenticatedUser(request);
   if (!user) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });

@@ -1,11 +1,14 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import type { NextRequest, NextResponse } from "next/server";
 import {
   createSessionRecord,
   findSessionById,
   findUserById,
+  recordAuditLog,
   revokeAllUserSessions,
+  revokeExpiredSessionIfUnchanged,
   revokeOtherUserSessions,
   revokeSessionById,
   revokeSessionByTokenHash,
@@ -20,6 +23,7 @@ import {
   verifySessionJwt,
   type JwtSessionClaims,
 } from "@/lib/jwt";
+import { getClientIp } from "@/lib/rate-limit";
 import {
   cacheActiveSession,
   isSessionRevokedInRedis,
@@ -29,8 +33,31 @@ import type { AuthUser } from "@/types/stock";
 
 export const SESSION_COOKIE_NAME = "stockmind_session";
 export const OAUTH_STATE_COOKIE = "stockmind_oauth_state";
-const SESSION_TTL_DAYS = Number(process.env.SESSION_TTL_DAYS || "7") || 7;
-const SESSION_TTL_SECONDS = SESSION_TTL_DAYS * 24 * 60 * 60;
+const DEFAULT_SESSION_TTL_DAYS = 7;
+const MAX_SESSION_TTL_DAYS = 365;
+
+export function resolveSessionTtlDays(): number {
+  const raw = process.env.SESSION_TTL_DAYS;
+  if (raw === undefined || raw.trim() === "") {
+    return DEFAULT_SESSION_TTL_DAYS;
+  }
+  const parsed = Number(raw.trim());
+  if (
+    !Number.isFinite(parsed) ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > MAX_SESSION_TTL_DAYS
+  ) {
+    throw new Error(
+      `Invalid SESSION_TTL_DAYS "${raw}". Must be an integer between 1 and ${MAX_SESSION_TTL_DAYS}.`
+    );
+  }
+  return parsed;
+}
+
+export function getSessionTtlSeconds(): number {
+  return resolveSessionTtlDays() * 24 * 60 * 60;
+}
 
 export interface SessionClientMetadata {
   userAgent?: string | null;
@@ -86,9 +113,7 @@ export function extractSessionClientMetadata(
 ): SessionClientMetadata {
   if (!request) return {};
   const rawUa = request.headers.get("user-agent")?.trim() || null;
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  const ip = forwarded || realIp || "127.0.0.1";
+  const ip = getClientIp(request);
   return {
     userAgent: rawUa ? rawUa.slice(0, 180) : null,
     ipAddress: ip.slice(0, 64),
@@ -127,10 +152,11 @@ export async function createSessionCookieValue(
   claims: JwtSessionClaims;
   expiresAt: Date;
 }> {
+  const ttlSeconds = getSessionTtlSeconds();
   const sessionId = crypto.randomUUID();
   const jti = crypto.randomUUID();
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000);
+  const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
   const user = await findUserById(userId);
 
   const { token, claims } = await signSessionJwt(
@@ -140,8 +166,9 @@ export async function createSessionCookieValue(
       jti,
       email: user?.email,
       provider: user?.provider,
+      role: user?.role ?? "user",
     },
-    SESSION_TTL_SECONDS,
+    ttlSeconds,
     getJwtAuthSecret()
   );
 
@@ -164,7 +191,7 @@ export async function createSessionCookieValue(
       jti,
       expiresAt: expiresAt.toISOString(),
     },
-    SESSION_TTL_SECONDS
+    ttlSeconds
   );
 
   return {
@@ -191,16 +218,11 @@ export async function rotateAuthenticatedSessionCookie(
   response: NextResponse,
   context: AuthenticatedSessionContext
 ): Promise<JwtSessionClaims | null> {
+  const ttlSeconds = getSessionTtlSeconds();
   const newJti = crypto.randomUUID();
-  const expiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000);
-  const rotated = await rotateSessionToken({
-    sessionId: context.session.id,
-    jti: newJti,
-    tokenHash: hashToken(newJti),
-    expiresAt: expiresAt.toISOString(),
-  });
-  if (!rotated) return null;
+  const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
 
+  // Sign replacement JWT before mutating the DB so signing errors preserve existing session validity
   const { token, claims } = await signSessionJwt(
     {
       sub: context.user.id,
@@ -208,10 +230,20 @@ export async function rotateAuthenticatedSessionCookie(
       jti: newJti,
       email: context.user.email,
       provider: context.user.provider,
+      role: context.user.role ?? "user",
     },
-    SESSION_TTL_SECONDS,
+    ttlSeconds,
     getJwtAuthSecret()
   );
+
+  const rotated = await rotateSessionToken({
+    sessionId: context.session.id,
+    expectedJti: context.claims.jti,
+    jti: newJti,
+    tokenHash: hashToken(newJti),
+    expiresAt: expiresAt.toISOString(),
+  });
+  if (!rotated) return null;
 
   await cacheActiveSession(
     {
@@ -220,7 +252,7 @@ export async function rotateAuthenticatedSessionCookie(
       jti: newJti,
       expiresAt: expiresAt.toISOString(),
     },
-    SESSION_TTL_SECONDS
+    ttlSeconds
   );
 
   setSessionCookieOnResponse(response, token, expiresAt);
@@ -242,7 +274,7 @@ export async function revokeSessionAndBlacklist(
 ): Promise<boolean> {
   const revoked = await revokeSessionById(userId, sessionId);
   if (revoked) {
-    await markSessionRevokedInRedis(sessionId, SESSION_TTL_SECONDS);
+    await markSessionRevokedInRedis(sessionId, getSessionTtlSeconds());
   }
   return revoked;
 }
@@ -252,8 +284,9 @@ export async function revokeOtherUserSessionsAndBlacklist(
   keepSessionId: string
 ): Promise<string[]> {
   const revokedIds = await revokeOtherUserSessions(userId, keepSessionId);
+  const ttlSeconds = getSessionTtlSeconds();
   await Promise.all(
-    revokedIds.map((sid) => markSessionRevokedInRedis(sid, SESSION_TTL_SECONDS))
+    revokedIds.map((sid) => markSessionRevokedInRedis(sid, ttlSeconds))
   );
   return revokedIds;
 }
@@ -262,10 +295,32 @@ export async function revokeAllUserSessionsAndBlacklist(
   userId: string
 ): Promise<string[]> {
   const revokedIds = await revokeAllUserSessions(userId);
+  const ttlSeconds = getSessionTtlSeconds();
   await Promise.all(
-    revokedIds.map((sid) => markSessionRevokedInRedis(sid, SESSION_TTL_SECONDS))
+    revokedIds.map((sid) => markSessionRevokedInRedis(sid, ttlSeconds))
   );
   return revokedIds;
+}
+
+function verifyLegacyOpaqueToken(cookieValue: string): string | null {
+  const dotIdx = cookieValue.lastIndexOf(".");
+  if (dotIdx <= 0) return null;
+  const rawToken = cookieValue.slice(0, dotIdx);
+  const sigHex = cookieValue.slice(dotIdx + 1);
+  if (!rawToken || !sigHex || rawToken.includes(".")) return null;
+  try {
+    const expectedHex = crypto
+      .createHmac("sha256", getJwtAuthSecret())
+      .update(rawToken)
+      .digest("hex");
+    const actualBuf = Buffer.from(sigHex, "hex");
+    const expectedBuf = Buffer.from(expectedHex, "hex");
+    if (actualBuf.length !== expectedBuf.length) return null;
+    if (!crypto.timingSafeEqual(actualBuf, expectedBuf)) return null;
+    return rawToken;
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteSessionByCookieValue(
@@ -275,10 +330,13 @@ export async function deleteSessionByCookieValue(
   const claims = await verifySessionJwt(cookieValue, getJwtAuthSecret());
   if (claims) {
     await revokeSessionById(claims.sub, claims.sid);
-    await markSessionRevokedInRedis(claims.sid, SESSION_TTL_SECONDS);
+    await markSessionRevokedInRedis(claims.sid, getSessionTtlSeconds());
     return;
   }
-  await revokeSessionByTokenHash(hashToken(cookieValue));
+  const legacyRawToken = verifyLegacyOpaqueToken(cookieValue);
+  if (legacyRawToken) {
+    await revokeSessionByTokenHash(hashToken(legacyRawToken));
+  }
 }
 
 export async function verifySessionContextFromToken(
@@ -299,8 +357,15 @@ export async function verifySessionContextFromToken(
 
   const nowIso = new Date().toISOString();
   if (session.expires_at < nowIso) {
-    await revokeSessionById(session.user_id, session.id);
-    await markSessionRevokedInRedis(session.id, 60);
+    const revokedExpired = await revokeExpiredSessionIfUnchanged({
+      userId: session.user_id,
+      sessionId: session.id,
+      expectedJti: session.jti,
+      expectedExpiresAt: session.expires_at,
+    });
+    if (revokedExpired) {
+      await markSessionRevokedInRedis(session.id, 60);
+    }
     return null;
   }
 
@@ -347,11 +412,44 @@ export async function getServerAuthenticatedUser(): Promise<DbUserRow | null> {
   return getUserFromCookieValue(cookieVal);
 }
 
+export async function requireServerSession(redirectPath = "/login"): Promise<DbUserRow> {
+  const user = await getServerAuthenticatedUser();
+  if (!user) {
+    redirect(redirectPath);
+  }
+  return user;
+}
+
+export function isAdminUser(row: DbUserRow | null | undefined): boolean {
+  return row?.role === "admin";
+}
+
+export async function recordSecurityAudit(params: {
+  request?: NextRequest;
+  userId?: string | null;
+  action: string;
+  status: "SUCCESS" | "FAILURE" | "BLOCKED";
+  details?: Record<string, unknown>;
+}): Promise<void> {
+  const meta = extractSessionClientMetadata(params.request);
+  const requestId = params.request?.headers.get("x-request-id")?.trim() || null;
+  await recordAuditLog({
+    userId: params.userId,
+    action: params.action,
+    status: params.status,
+    ipAddress: meta.ipAddress ?? null,
+    userAgent: meta.userAgent ?? null,
+    requestId,
+    details: params.details,
+  });
+}
+
 export function toPublicAuthUser(row: DbUserRow): AuthUser {
   return {
     name: row.name,
     email: row.email,
     provider: row.provider,
+    role: row.role ?? "user",
     signedInAt: row.last_login_at,
     customNameSet: Boolean(row.custom_name_set),
   };
@@ -382,6 +480,7 @@ export async function exchangeGoogleAuthCode(params: {
   email: string;
   name: string;
   picture?: string;
+  emailVerified: true;
 } | null> {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
@@ -420,11 +519,12 @@ export async function exchangeGoogleAuthCode(params: {
     picture?: string;
     email_verified?: boolean;
   };
-  if (!profile.email) return null;
+  if (!profile.email || profile.email_verified !== true) return null;
 
   return {
     email: profile.email,
     name: profile.name || profile.email.split("@")[0] || "Google Researcher",
     picture: profile.picture,
+    emailVerified: true,
   };
 }

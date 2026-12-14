@@ -5,6 +5,7 @@ import {
   exchangeGoogleAuthCode,
   getAppOrigin,
   OAUTH_STATE_COOKIE,
+  recordSecurityAudit,
 } from "@/lib/auth";
 import { upsertOAuthUser } from "@/lib/db";
 
@@ -42,11 +43,32 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  if (profile.emailVerified !== true) {
+    await recordSecurityAudit({
+      request,
+      action: "AUTH_GOOGLE_LOGIN",
+      status: "BLOCKED",
+      details: { email: profile.email, reason: "unverified_email" },
+    });
+    return NextResponse.redirect(
+      new URL("/login?error=google_email_unverified", origin)
+    );
+  }
+
   const user = await upsertOAuthUser({
     email: profile.email,
     name: profile.name,
     provider: "google",
     avatarUrl: profile.picture ?? null,
+    verifiedEmail: profile.emailVerified,
+  });
+
+  await recordSecurityAudit({
+    request,
+    userId: user.id,
+    action: "AUTH_GOOGLE_LOGIN",
+    status: "SUCCESS",
+    details: { provider: "google" },
   });
 
   const targetPath = user.custom_name_set

@@ -22,6 +22,10 @@ function extractMiddlewareToken(request: NextRequest): string | undefined {
 
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+  const requestId =
+    request.headers.get("x-request-id")?.trim() || globalThis.crypto.randomUUID();
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-request-id", requestId);
 
   const isProtectedApi = PROTECTED_API_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)
@@ -31,7 +35,11 @@ export async function middleware(request: NextRequest) {
   );
 
   if (!isProtectedApi && !isProtectedPage) {
-    return NextResponse.next();
+    const res = NextResponse.next({
+      request: { headers: requestHeaders },
+    });
+    res.headers.set("X-Request-Id", requestId);
+    return res;
   }
 
   const token = extractMiddlewareToken(request);
@@ -41,27 +49,35 @@ export async function middleware(request: NextRequest) {
 
   if (!claims) {
     if (isProtectedApi) {
-      return NextResponse.json(
+      const res = NextResponse.json(
         {
           error: {
             code: "unauthenticated",
             message: "Valid JWT session required.",
           },
+          requestId,
         },
         { status: 401 }
       );
+      res.headers.set("X-Request-Id", requestId);
+      return res;
     }
 
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", `${pathname}${search}`);
     const response = NextResponse.redirect(loginUrl);
+    response.headers.set("X-Request-Id", requestId);
     if (token) {
       response.cookies.set("stockmind_session", "", { path: "/", maxAge: 0 });
     }
     return response;
   }
 
-  return NextResponse.next();
+  const res = NextResponse.next({
+    request: { headers: requestHeaders },
+  });
+  res.headers.set("X-Request-Id", requestId);
+  return res;
 }
 
 export const config = {
@@ -71,7 +87,6 @@ export const config = {
     "/compare/:path*",
     "/history/:path*",
     "/settings/:path*",
-    "/api/v1/:path*",
-    "/api/auth/sessions",
+    "/api/:path*",
   ],
 };
