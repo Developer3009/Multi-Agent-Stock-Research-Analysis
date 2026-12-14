@@ -1,0 +1,8 @@
+.venv/
+.next/
+node_modules/
+.agents/
+.gravitas/
+.planning/
+docs/stitch/
+graphify-out/

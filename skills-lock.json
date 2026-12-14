@@ -1,0 +1,61 @@
+{
+  "skills": {
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "installMode": "copy",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "frontend-ui-dark-ts": {
+      "commit": "7de30a6ffb7852ad7c4fc51a8c75cb918cef42cc",
+      "computedHash": "b22636f7381b9f4fecc1b671bd82ca2c28142238d2f32ee346f624cbb14b0849",
+      "installMode": "copy",
+      "skillPath": "skills/frontend-ui-dark-ts/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "d5d8b7526ed8818e8715ae446ed60dc3d949c900",
+      "computedHash": "0634d05b0db7b63057386f22005717c2a4757426b2e719817d6092c738cb6cd2",
+      "installMode": "copy",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "nextjs-app-router-patterns": {
+      "commit": "7de30a6ffb7852ad7c4fc51a8c75cb918cef42cc",
+      "computedHash": "45536169b71e9b9549c53c3c3871c065e03de4c625300ac33d9108e807cb0c96",
+      "installMode": "copy",
+      "skillPath": "skills/nextjs-app-router-patterns/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "react-best-practices": {
+      "commit": "7de30a6ffb7852ad7c4fc51a8c75cb918cef42cc",
+      "computedHash": "737e7cf213903bbae21904390855f049159da91f4406791b1ffc7fc7b2bd614d",
+      "installMode": "copy",
+      "skillPath": "skills/react-best-practices/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "react-nextjs-development": {
+      "commit": "7de30a6ffb7852ad7c4fc51a8c75cb918cef42cc",
+      "computedHash": "dd1672eee6aa46d94359a129084e78c4c751f38b10056da5b9d0f0533455101e",
+      "installMode": "copy",
+      "skillPath": "skills/react-nextjs-development/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "react-ui-patterns": {
+      "commit": "7de30a6ffb7852ad7c4fc51a8c75cb918cef42cc",
+      "computedHash": "c91d1a7d89051bae7bc9b38d73a3ecec46f3ba2b60ea4968194519abd1745805",
+      "installMode": "copy",
+      "skillPath": "skills/react-ui-patterns/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

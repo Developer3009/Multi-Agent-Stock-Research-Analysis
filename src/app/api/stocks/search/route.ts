@@ -1,0 +1,12 @@
+import { NextRequest, NextResponse } from "next/server";
+import { searchStocks } from "@/lib/market-data/provider";
+import type { ProviderMode } from "@/types/stock";
+
+export async function GET(request: NextRequest) {
+  const query = request.nextUrl.searchParams.get("q") ?? "";
+  const modeParam = request.nextUrl.searchParams.get("mode");
+  const mode: ProviderMode = modeParam === "simulated" ? "simulated" : "auto";
+
+  const payload = await searchStocks(query, mode);
+  return NextResponse.json(payload);
+}

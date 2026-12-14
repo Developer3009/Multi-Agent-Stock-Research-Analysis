@@ -1,0 +1,12 @@
+{
+  "mode": "implement",
+  "objective": "/gravitas start and name of the application will be Stock Mind",
+  "acceptance_criteria": [],
+  "allowed_write_scope": [
+    "/home/divyesh/Antigravity IDE/Stock Anaysis"
+  ],
+  "budget": "balanced",
+  "advisory": true,
+  "provisional": true,
+  "session_key": "conversation-bc9ced3377d51b2312bde759"
+}

@@ -1,0 +1,349 @@
+{
+  "task_id": "conversation-bc9ced3377d51b2312bde759",
+  "session_key": "conversation-bc9ced3377d51b2312bde759",
+  "contract": "./contract.json",
+  "phase": "recon",
+  "completed_criteria": [],
+  "pending_criteria": [],
+  "files_touched": [
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/.env.example",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/.gitignore",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/eslint.config.mjs",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/next.config.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/package.json",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/postcss.config.mjs",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/app/api/ai/analyze/route.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/app/api/config/status/route.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/app/api/stocks/[symbol]/route.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/app/api/stocks/search/route.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/lib/analysis.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/lib/format.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/lib/indicators.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/lib/market-data/mock-data.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/lib/market-data/provider.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/lib/portfolio.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/src/types/stock.ts",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/tsconfig.json",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/vitest.config.ts"
+  ],
+  "known_failures": [],
+  "read_files": [
+    "/home/divyesh/.agents/skills/ui-ux-pro-max/SKILL.md",
+    "/home/divyesh/.gemini/antigravity/brain/caba3de2-d6de-4df8-a625-5527cea011ca/.system_generated/tasks/task-43.log",
+    "/home/divyesh/.gemini/config/plugins/gravitas-native/scripts/gravitas_action.py",
+    "/home/divyesh/.gemini/config/plugins/gravitas-native/scripts/gravitas_verify.py",
+    "/home/divyesh/.gemini/config/plugins/gravitas-native/scripts/policy-decision.schema.json",
+    "/home/divyesh/.gemini/config/plugins/gravitas-native/scripts/stop_gate.py",
+    "/home/divyesh/.gemini/config/plugins/gravitas-native/scripts/validator_runner.py",
+    "/home/divyesh/.gemini/config/plugins/gravitas-native/skills/gravitas/SKILL.md",
+    "/home/divyesh/.gemini/config/plugins/gravitas-native/skills/gravitas/references/task-contract.md",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/.gravitas/sessions/conversation-bc9ced3377d51b2312bde759/contract.json",
+    "/home/divyesh/Antigravity IDE/Stock Anaysis/.gravitas/sessions/conversation-bc9ced3377d51b2312bde759/state.json"
+  ],
+  "background_tasks": [],
+  "impact_graph": {
+    ".env.example": {
+      "callers": [],
+      "tests": [],
+      "config": [],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    ".gitignore": {
+      "callers": [],
+      "tests": [],
+      "config": [],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "eslint.config.mjs": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "next.config.ts": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "package.json": {
+      "callers": [],
+      "tests": [],
+      "config": [],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "postcss.config.mjs": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "src/app/api/ai/analyze/route.ts": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [
+        "AnalyzeRequestBody"
+      ],
+      "co_changed": []
+    },
+    "src/app/api/config/status/route.ts": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "src/app/api/stocks/[symbol]/route.ts": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "src/app/api/stocks/search/route.ts": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "src/lib/analysis.ts": {
+      "callers": [
+        "src/app/api/ai/analyze/route.ts",
+        "src/lib/market-data/mock-data.ts",
+        "src/lib/market-data/provider.ts"
+      ],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [
+        "analyzeHeadlineSentiment",
+        "summarizeSentiment",
+        "scoreFundamentals",
+        "buildQuantAnalysis"
+      ],
+      "co_changed": []
+    },
+    "src/lib/format.ts": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [
+        "formatCurrency",
+        "formatCompactNumber",
+        "formatSignedPct",
+        "formatSignedCurrency"
+      ],
+      "co_changed": []
+    },
+    "src/lib/indicators.ts": {
+      "callers": [
+        "src/lib/analysis.ts",
+        "src/lib/market-data/provider.ts"
+      ],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [
+        "round2",
+        "round4",
+        "computeSMA",
+        "computeEMA",
+        "computeRSI",
+        "computeMACD",
+        "computeBollingerBands",
+        "computeATR",
+        "computeIndicators",
+        "lastValid",
+        "scoreToBias",
+        "summarizeTechnicals"
+      ],
+      "co_changed": []
+    },
+    "src/lib/market-data/mock-data.ts": {
+      "callers": [
+        "src/lib/market-data/provider.ts"
+      ],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [
+        "StockSeedProfile",
+        "hashSymbol",
+        "createRng",
+        "getSeedProfile",
+        "barCountForTimeframe",
+        "generateSimulatedBars",
+        "buildSimulatedQuote",
+        "buildSimulatedNews",
+        "searchCuratedStocks"
+      ],
+      "co_changed": []
+    },
+    "src/lib/market-data/provider.ts": {
+      "callers": [
+        "src/app/api/config/status/route.ts"
+      ],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [
+        "yahooParamsForTimeframe",
+        "getProviderStatus",
+        "YahooChartResponse"
+      ],
+      "co_changed": []
+    },
+    "src/lib/portfolio.ts": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [
+        "EnrichedHolding",
+        "PortfolioMetrics",
+        "computePortfolioMetrics"
+      ],
+      "co_changed": []
+    },
+    "src/types/stock.ts": {
+      "callers": [
+        "src/app/api/ai/analyze/route.ts",
+        "src/app/api/stocks/[symbol]/route.ts",
+        "src/app/api/stocks/search/route.ts",
+        "src/lib/analysis.ts",
+        "src/lib/indicators.ts",
+        "src/lib/market-data/mock-data.ts",
+        "src/lib/market-data/provider.ts",
+        "src/lib/portfolio.ts"
+      ],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [
+        "Timeframe",
+        "DataSourceKind",
+        "ProviderMode",
+        "OHLCVBar",
+        "StockQuote",
+        "StockFundamentals",
+        "NewsItem",
+        "IndicatorSeries",
+        "SignalBias",
+        "IndicatorSignalBreakdown",
+        "TechnicalSummary",
+        "SentimentSummary",
+        "FundamentalScorecard",
+        "StockMindAnalysis",
+        "StockDetailPayload",
+        "SearchResultItem",
+        "PortfolioHolding",
+        "ProviderStatus"
+      ],
+      "co_changed": []
+    },
+    "tsconfig.json": {
+      "callers": [],
+      "tests": [],
+      "config": [],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    },
+    "vitest.config.ts": {
+      "callers": [],
+      "tests": [],
+      "config": [
+        "package.json",
+        "tsconfig.json",
+        "vitest.config.ts"
+      ],
+      "importers": [],
+      "symbols": [],
+      "co_changed": []
+    }
+  },
+  "last_successful_action": null,
+  "next_action": "Begin reconnaissance; formalize criteria for strict verification",
+  "created_at": "2026-12-12T18:59:19.226672+00:00",
+  "last_updated": "2026-12-12T19:05:24.086136+00:00",
+  "verification_targets": [
+    "package.json",
+    "tsconfig.json",
+    "vitest.config.ts"
+  ]
+}
