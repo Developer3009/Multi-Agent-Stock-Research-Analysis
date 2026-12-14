@@ -25,16 +25,18 @@ export async function POST(request: NextRequest) {
   if (csrfError) return csrfError;
 
   const ip = getClientIp(request);
-  const rl = await checkRateLimit({
-    key: `auth:signup:ip:${ip}`,
-    limit: 6,
-    windowSeconds: 15 * 60,
-  });
-  if (!rl.allowed) {
-    return createRateLimitErrorResponse(
-      rl,
-      "Too many signup attempts. Please wait a few minutes before retrying."
-    );
+  if (ip !== "direct-client") {
+    const ipRl = await checkRateLimit({
+      key: `auth:signup:ip:${ip}`,
+      limit: 6,
+      windowSeconds: 15 * 60,
+    });
+    if (!ipRl.allowed) {
+      return createRateLimitErrorResponse(
+        ipRl,
+        "Too many signup attempts. Please wait a few minutes before retrying."
+      );
+    }
   }
 
   const parsed = await parseJsonBody<{
@@ -65,7 +67,18 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     );
   }
-  if (email === getAdminEmail().toLowerCase()) {
+  const rl = await checkRateLimit({
+    key: `auth:signup:acct:${ip}:${email}`,
+    limit: 6,
+    windowSeconds: 15 * 60,
+  });
+  if (!rl.allowed) {
+    return createRateLimitErrorResponse(
+      rl,
+      "Too many signup attempts. Please wait a few minutes before retrying."
+    );
+  }
+  if (email === getAdminEmail().trim().toLowerCase()) {
     await recordSecurityAudit({
       request,
       action: "AUTH_SIGNUP",

@@ -5,11 +5,7 @@ import {
   toPublicAuthUser,
   verifyPassword,
 } from "@/lib/auth";
-import {
-  findUserByEmail,
-  syncAdminRoleForVerifiedPasswordAccount,
-  touchUserLastLogin,
-} from "@/lib/db";
+import { findUserByEmail, touchUserLastLogin } from "@/lib/db";
 import {
   applyRateLimitHeaders,
   checkRateLimit,
@@ -24,16 +20,18 @@ export async function POST(request: NextRequest) {
   if (csrfError) return csrfError;
 
   const ip = getClientIp(request);
-  const ipLimit = await checkRateLimit({
-    key: `auth:login:ip:${ip}`,
-    limit: 15,
-    windowSeconds: 15 * 60,
-  });
-  if (!ipLimit.allowed) {
-    return createRateLimitErrorResponse(
-      ipLimit,
-      "Too many sign-in attempts from this network. Please retry shortly."
-    );
+  if (ip !== "direct-client") {
+    const ipLimit = await checkRateLimit({
+      key: `auth:login:ip:${ip}`,
+      limit: 15,
+      windowSeconds: 15 * 60,
+    });
+    if (!ipLimit.allowed) {
+      return createRateLimitErrorResponse(
+        ipLimit,
+        "Too many sign-in attempts from this network. Please retry shortly."
+      );
+    }
   }
 
   const parsed = await parseJsonBody<{ email?: string; password?: string }>(
@@ -96,17 +94,15 @@ export async function POST(request: NextRequest) {
   }
 
   await touchUserLastLogin(user.id);
-  const syncedUser =
-    (await syncAdminRoleForVerifiedPasswordAccount(user.id, user.email)) ?? user;
   await recordSecurityAudit({
     request,
-    userId: syncedUser.id,
+    userId: user.id,
     action: "AUTH_LOGIN",
     status: "SUCCESS",
-    details: { provider: "email", role: syncedUser.role ?? "user" },
+    details: { provider: "email", role: user.role ?? "user" },
   });
 
-  const response = NextResponse.json({ user: toPublicAuthUser(syncedUser) });
-  await attachSessionCookie(response, syncedUser.id, request);
+  const response = NextResponse.json({ user: toPublicAuthUser(user) });
+  await attachSessionCookie(response, user.id, request);
   return applyRateLimitHeaders(response, accountLimit);
 }

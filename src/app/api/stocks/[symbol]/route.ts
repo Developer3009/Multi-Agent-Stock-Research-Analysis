@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getAuthenticatedUser } from "@/lib/auth";
 import { getStockAnalysisPayload } from "@/lib/market-data/provider";
 import {
   applyRateLimitHeaders,
@@ -14,8 +15,13 @@ export async function GET(
   request: NextRequest,
   context: { params: Promise<{ symbol: string }> }
 ) {
+  const user = await getAuthenticatedUser(request);
+  if (!user) {
+    return NextResponse.json({ error: "Authentication required." }, { status: 401 });
+  }
+
   const rl = await checkRateLimit({
-    key: `stocks:detail:${getClientIp(request)}`,
+    key: `stocks:detail:${user.id}:${getClientIp(request)}`,
     limit: 60,
     windowSeconds: 60,
   });

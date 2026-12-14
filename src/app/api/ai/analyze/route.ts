@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildQuantAnalysis } from "@/lib/analysis";
+import { getAuthenticatedUser } from "@/lib/auth";
 import {
   applyRateLimitHeaders,
   checkRateLimit,
@@ -118,8 +119,16 @@ export async function POST(request: NextRequest) {
   const csrfError = verifySameOrigin(request);
   if (csrfError) return csrfError;
 
+  const user = await getAuthenticatedUser(request);
+  if (!user) {
+    return NextResponse.json(
+      { error: "Authentication required." },
+      { status: 401 }
+    );
+  }
+
   const rl = await checkRateLimit({
-    key: `ai:analyze:${getClientIp(request)}`,
+    key: `ai:analyze:${user.id}:${getClientIp(request)}`,
     limit: 20,
     windowSeconds: 60,
   });

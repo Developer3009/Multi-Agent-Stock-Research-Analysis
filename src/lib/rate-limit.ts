@@ -25,23 +25,26 @@ export function getClientIp(request: NextRequest): string {
     process.env.TRUST_PROXY_HEADERS?.trim().toLowerCase() === "true";
 
   if (trustProxyHeaders) {
-    const vercelIp = request.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
-    const realIp = request.headers.get("x-real-ip")?.trim();
-    const fwd = request.headers.get("x-forwarded-for");
-    const lastForwarded = fwd
-      ? fwd
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean)
-          .pop()
-      : undefined;
-    const trusted = vercelIp || realIp || lastForwarded;
-    if (trusted) return trusted.slice(0, 64);
-  }
+    if (process.env.VERCEL === "1") {
+      const vercelIp = request.headers
+        .get("x-vercel-forwarded-for")
+        ?.split(",")[0]
+        ?.trim();
+      if (vercelIp) return vercelIp.slice(0, 64);
+    }
 
-  const nextRequestWithIp = request as NextRequest & { ip?: string };
-  if (nextRequestWithIp.ip) {
-    return nextRequestWithIp.ip.slice(0, 64);
+    const fwd = request.headers.get("x-forwarded-for");
+    if (fwd) {
+      const parts = fwd
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const rawHops = Number(process.env.TRUSTED_PROXY_HOPS || "1");
+      const hops =
+        Number.isInteger(rawHops) && rawHops >= 1 ? rawHops : 1;
+      const idx = Math.max(0, parts.length - hops);
+      if (parts[idx]) return parts[idx].slice(0, 64);
+    }
   }
 
   return "direct-client";

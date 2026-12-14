@@ -247,12 +247,6 @@ function initSqliteSchema(db: DatabaseSync): void {
   }
   if (!userCols.some((col) => col.name === "role")) {
     db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
-    const adminEmail = (
-      process.env.APP_ADMIN_EMAIL?.trim() || "divyeshlaptopa15@gmail.com"
-    ).toLowerCase();
-    db.prepare(
-      "UPDATE users SET role = 'admin' WHERE lower(email) = lower(?) AND password_hash IS NOT NULL"
-    ).run(adminEmail);
   }
 
   const jobCols = db.prepare("PRAGMA table_info(research_jobs)").all() as Array<{
@@ -283,12 +277,6 @@ function initSqliteSchema(db: DatabaseSync): void {
 }
 
 async function initPostgresSchema(pool: Pool): Promise<void> {
-  const roleColCheck = await pool.query(
-    `SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'role'`
-  );
-  const usersMissingRoleBefore = (roleColCheck.rowCount ?? 0) === 0;
-
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -441,16 +429,6 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
 
     CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id, created_at DESC);
   `);
-
-  if (usersMissingRoleBefore) {
-    const adminEmail = (
-      process.env.APP_ADMIN_EMAIL?.trim() || "divyeshlaptopa15@gmail.com"
-    ).toLowerCase();
-    await pool.query(
-      "UPDATE users SET role = 'admin' WHERE lower(email) = lower($1) AND password_hash IS NOT NULL",
-      [adminEmail]
-    );
-  }
 }
 
 function getSqliteDb(): DatabaseSync {
@@ -857,20 +835,6 @@ export async function listUserAuditLogs(
   );
 }
 
-export async function syncAdminRoleForVerifiedPasswordAccount(
-  userId: string,
-  email: string
-): Promise<DbUserRow | null> {
-  const targetRole = resolveUserRole(email);
-  if (targetRole === "admin") {
-    await execute(
-      "UPDATE users SET role = 'admin' WHERE id = ? AND password_hash IS NOT NULL AND role != 'admin'",
-      [userId]
-    );
-  }
-  return findUserById(userId);
-}
-
 export async function upsertOAuthUser(params: {
   email: string;
   name: string;
@@ -892,17 +856,34 @@ export async function upsertOAuthUser(params: {
       existing.role === "admin" && params.provider !== "demo"
         ? "admin"
         : role;
-    await execute(
-      "UPDATE users SET name = CASE WHEN custom_name_set = 1 THEN name ELSE ? END, provider = ?, role = ?, avatar_url = COALESCE(?, avatar_url), last_login_at = ? WHERE id = ?",
-      [
-        params.name.trim() || existing.name,
-        params.provider,
-        nextRole,
-        params.avatarUrl ?? null,
-        now,
-        existing.id,
-      ]
-    );
+    const promotingToAdmin = nextRole === "admin" && existing.role !== "admin";
+    if (promotingToAdmin) {
+      // Clear any unverified pre-registered password and revoke prior sessions on admin promotion
+      await execute(
+        "UPDATE users SET name = CASE WHEN custom_name_set = 1 THEN name ELSE ? END, provider = ?, role = ?, password_hash = NULL, avatar_url = COALESCE(?, avatar_url), last_login_at = ? WHERE id = ?",
+        [
+          params.name.trim() || existing.name,
+          params.provider,
+          nextRole,
+          params.avatarUrl ?? null,
+          now,
+          existing.id,
+        ]
+      );
+      await revokeAllUserSessions(existing.id);
+    } else {
+      await execute(
+        "UPDATE users SET name = CASE WHEN custom_name_set = 1 THEN name ELSE ? END, provider = ?, role = ?, avatar_url = COALESCE(?, avatar_url), last_login_at = ? WHERE id = ?",
+        [
+          params.name.trim() || existing.name,
+          params.provider,
+          nextRole,
+          params.avatarUrl ?? null,
+          now,
+          existing.id,
+        ]
+      );
+    }
     return (await findUserById(existing.id))!;
   }
 

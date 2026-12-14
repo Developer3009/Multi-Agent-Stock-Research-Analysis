@@ -126,7 +126,12 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
     });
     expect(isAdminUser(unverifiedOAuth)).toBe(false);
 
-    // Verified Google OAuth grants 'admin' for APP_ADMIN_EMAIL
+    // Verified Google OAuth grants 'admin' for APP_ADMIN_EMAIL, clears password_hash, and revokes prior sessions
+    const preOAuthSession = await createSessionCookieValue(unverifiedEmailUser.id);
+    expect((await getUserFromCookieValue(preOAuthSession.cookieValue))?.id).toBe(
+      unverifiedEmailUser.id
+    );
+
     const verifiedAdmin = await upsertOAuthUser({
       email: "divyeshlaptopa15@gmail.com",
       name: "Verified Admin",
@@ -134,6 +139,8 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
       verifiedEmail: true,
     });
     expect(isAdminUser(verifiedAdmin)).toBe(true);
+    expect(verifiedAdmin.password_hash).toBeNull();
+    expect(await getUserFromCookieValue(preOAuthSession.cookieValue)).toBeNull();
 
     const regularUser = await createEmailUser({
       email: "reader@example.com",
@@ -167,7 +174,7 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
     expect(logs[0].request_id).toBe("req-123");
   });
 
-  it("promotes pre-upgrade password admin accounts on SQLite migration", async () => {
+  it("keeps pre-upgrade password accounts as non-admin on SQLite migration", async () => {
     resetDbForTests();
     fs.rmSync(testDbPath, { force: true });
     process.env.APP_ADMIN_EMAIL = "divyeshlaptopa15@gmail.com";
@@ -187,13 +194,13 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
         last_login_at TEXT NOT NULL
       );
       INSERT INTO users (id, email, name, password_hash, provider, created_at, last_login_at)
-      VALUES ('legacy-1', 'divyeshlaptopa15@gmail.com', 'Legacy Admin', 'salt:hash', 'email', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+      VALUES ('legacy-1', 'divyeshlaptopa15@gmail.com', 'Legacy User', 'salt:hash', 'email', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
     `);
     legacy.close();
 
     getDb();
     const migrated = await findUserByEmail("divyeshlaptopa15@gmail.com");
-    expect(isAdminUser(migrated)).toBe(true);
+    expect(isAdminUser(migrated)).toBe(false);
   });
 
   it("enforces conditional JTI rotation, conditional expiry cleanup, and legacy cookie logout", async () => {
