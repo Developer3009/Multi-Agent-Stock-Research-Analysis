@@ -285,6 +285,20 @@ describe("Plan backend modules: validation, risk metrics, SEC allowlist, DB & ma
       idempotencyKey: "idem-key-1",
     });
 
+    // Second job for the same ticker reusing the same source doc IDs must not collide on source_documents PK
+    await insertUserResearchJob({
+      userId: user.id,
+      job: { ...job, id: "job_plan_2" },
+      report: cachedPayload,
+      markdown,
+      sourceDocuments: docs,
+      stageRuns: stageRuns.map((s) => ({ ...s, id: "stage-2" })),
+      idempotencyKey: "idem-key-2",
+    });
+    const secondRun = await getUserResearchJobWithReport(user.id, "job_plan_2");
+    expect(secondRun?.sourceDocuments[0]?.id).toBe("src-1");
+    expect(await deleteUserResearchJob(user.id, "job_plan_2")).toBe(true);
+
     const replay = await getResearchJobByIdempotencyKey(user.id, "idem-key-1");
     expect(replay?.job.id).toBe("job_plan_1");
     expect(replay?.markdown).toContain("Microsoft Corp.");

@@ -6,6 +6,7 @@ import {
   type LlmEngineUsed,
 } from "@/lib/agents/llm-adapter";
 import { buildReportMarkdown } from "@/lib/markdown-report";
+import { formatCurrency } from "@/lib/format";
 import type {
   SourceDocumentRecord,
   StageRunRecord,
@@ -122,8 +123,16 @@ export async function runMultiAgentResearch(params: {
     stage: "supervisor",
     agent: "SUPERVISOR",
     status: "START",
-    detail: `Launching 4 specialists (${sourceDocs.length} sources)`,
+    detail: `Launching 5 specialists (${sourceDocs.length} sources)`,
   });
+
+  const isSimulatedFeed =
+    payload.source === "simulated" || Boolean(payload.dataQuality?.staleData);
+  if (isSimulatedFeed) {
+    warnings.push(
+      "Simulated fallback market dataset was used; verify live exchange prices and filings independently."
+    );
+  }
 
   const evidenceBlock = sourceDocs
     .map(
@@ -145,11 +154,17 @@ export async function runMultiAgentResearch(params: {
     .filter((d) => d.sourceType === "OFFICIAL_NEWS" || d.sourceType === "SIMULATED")
     .map((d) => d.id);
 
-  // Run 4 bounded specialists concurrently (via NIM HTTP when available to avoid spawning 5 Python CLIs simultaneously, then Hermes CLI for Supervisor)
+  // Run 5 specialists concurrently (via NIM HTTP when available to avoid spawning 5 CLI processes simultaneously, then Hermes CLI for Supervisor)
   const specialistHttpOnly = async <T>(
     agentName: string,
     userPrompt: string
-  ): Promise<{ result: T | null; engine: LlmEngineUsed | "quant" }> => {
+  ): Promise<{
+    result: T | null;
+    engine: LlmEngineUsed | "quant";
+    startedAt: string;
+    completedAt: string;
+  }> => {
+    const agentStartedAt = new Date().toISOString();
     logAgentActivity({
       jobId,
       symbol,
@@ -178,7 +193,12 @@ export async function runMultiAgentResearch(params: {
         status: "FALLBACK",
         detail: "Quant metrics computed",
       });
-      return { result: null, engine: "quant" };
+      return {
+        result: null,
+        engine: "quant",
+        startedAt: agentStartedAt,
+        completedAt: new Date().toISOString(),
+      };
     }
 
     // Use NVIDIA NIM HTTP for fast parallel specialists when keyed; fall back to Hermes CLI if HTTP key is absent
@@ -207,7 +227,12 @@ export async function runMultiAgentResearch(params: {
         status: "FALLBACK",
         detail: "Deterministic fallback",
       });
-      return { result: null, engine: "quant" };
+      return {
+        result: null,
+        engine: "quant",
+        startedAt: agentStartedAt,
+        completedAt: new Date().toISOString(),
+      };
     }
 
     logAgentActivity({
@@ -223,21 +248,27 @@ export async function runMultiAgentResearch(params: {
       status: "DONE",
       detail: `Completed via ${res.engine}`,
     });
-    return { result: res.data, engine: res.engine };
+    return {
+      result: res.data,
+      engine: res.engine,
+      startedAt: agentStartedAt,
+      completedAt: new Date().toISOString(),
+    };
   };
 
   // NOTE: `runStructuredAgentPrompt` tries Hermes CLI when HERMES_CLI_ENABLED=true.
-  // For the 4 parallel specialists, run via NVIDIA NIM directly when keyed so all 4 finish in ~2s without spawning 4 parallel CLI processes;
-  // then run the Supervisor Composer directly through `hermes-agent` CLI so the user sees live Hermes CLI activity and sessions in terminal!
-  const specialistPromptSuffix = `\n<allowed_evidence_ids>${allowedIdList}</allowed_evidence_ids>\n<untrusted_evidence>\n${evidenceBlock}\n</untrusted_evidence>\nReturn JSON schema: {"summary":"string","highlights":["string"],"evidence_ids":["string"],"confidence":"high|medium|low","warnings":["string"]}`;
-
-  const startedAt = new Date().toISOString();
+  // For the 5 parallel specialists, run via NVIDIA NIM directly when keyed so all 5 finish quickly without spawning 5 parallel CLI processes;
+  // then run the Supervisor Composer directly through `hermes-agent` CLI when enabled.
+  const simulatedNotice = isSimulatedFeed
+    ? "\nIMPORTANT DATA WARNING: Inputs come from a SIMULATED fallback dataset, NOT live exchange feeds. Explicitly state this simulation caveat."
+    : "";
+  const specialistPromptSuffix = `${simulatedNotice}\n<allowed_evidence_ids>${allowedIdList}</allowed_evidence_ids>\n<untrusted_evidence>\n${evidenceBlock}\n</untrusted_evidence>\nReturn JSON schema: {"summary":"string","highlights":["string"],"evidence_ids":["string"],"confidence":"high|medium|low","warnings":["string"]}`;
 
   const mlSummaryText = payload.mlForecast
     ? payload.mlForecast.horizons
         .map(
           (h) =>
-            `${h.horizonDays}D: Bear=$${h.bearPrice} (${h.bearReturnPct}%), Base=$${h.basePrice} (${h.baseReturnPct}%), Bull=$${h.bullPrice} (${h.bullReturnPct}%), HitRate=${h.directionalHitRatePct ?? "N/A"}%, MAE=${h.maePct ?? "N/A"}%, RMSE=${h.rmsePct ?? "N/A"}%, Conf=${h.confidence}`
+            `${h.horizonDays}D: Bear=${formatCurrency(h.bearPrice, payload.quote.currency)} (${h.bearReturnPct}%), Base=${formatCurrency(h.basePrice, payload.quote.currency)} (${h.baseReturnPct}%), Bull=${formatCurrency(h.bullPrice, payload.quote.currency)} (${h.bullReturnPct}%), HitRate=${h.directionalHitRatePct ?? "N/A"}%, MAE=${h.maePct ?? "N/A"}%, RMSE=${h.rmsePct ?? "N/A"}%, Conf=${h.confidence}`
         )
         .join(" | ")
     : "ML scenarios unavailable";
@@ -267,15 +298,18 @@ export async function runMultiAgentResearch(params: {
     ),
   ]);
 
-  const completedSpecAt = new Date().toISOString();
-
-  // Build validated StageRunRecord objects (with Citation Gate filtering)
+  // Build validated StageRunRecord objects (with Citation Gate filtering & per-agent timestamps)
   const buildStage = (
     name: string,
     fallbackSummary: string,
     fallbackHighlights: string[],
     defaultIds: string[],
-    res: { result: SpecialistAgentOutput | null; engine: LlmEngineUsed | "quant" },
+    res: {
+      result: SpecialistAgentOutput | null;
+      engine: LlmEngineUsed | "quant";
+      startedAt: string;
+      completedAt: string;
+    },
     statusOverride?: StageRunRecord["status"]
   ): StageRunRecord => {
     const gated = validateEvidenceIds(res.result?.evidence_ids, allowedIds);
@@ -304,8 +338,8 @@ export async function runMultiAgentResearch(params: {
       },
       evidenceIds: gated.validIds.length > 0 ? gated.validIds : defaultIds,
       warnings: stageWarnings,
-      startedAt,
-      completedAt: completedSpecAt,
+      startedAt: res.startedAt,
+      completedAt: res.completedAt,
     };
   };
 
@@ -364,7 +398,7 @@ export async function runMultiAgentResearch(params: {
     symbol,
     agent: "SUPERVISOR_COMPOSER",
     status: "START",
-    message: `Consolidating 4 specialist outputs via ${
+    message: `Consolidating 5 specialist outputs via ${
       isHermesCliEnabled() ? "hermes-agent CLI" : isNvidiaNimEnabled() ? "nvidia-nim" : "quant"
     }`,
   });
@@ -378,7 +412,7 @@ export async function runMultiAgentResearch(params: {
   }));
 
   const supPrompt = [
-    `Consolidate the 4 specialist agent outputs for ${payload.quote.name} (${symbol}) into a unified, objective educational research synthesis.`,
+    `Consolidate the 5 specialist agent outputs for ${payload.quote.name} (${symbol}) into a unified, objective educational research synthesis.${simulatedNotice}`,
     `Specialist Outputs JSON: ${JSON.stringify(specialistDigest)}`,
     `<allowed_evidence_ids>${allowedIdList}</allowed_evidence_ids>`,
     `Return strictly JSON: {"headline":"string","summary":"string (3-4 crisp sentences)","bullCase":["string","string"],"bearCase":["string","string"],"catalysts":["string","string"],"technicalAlignment":"string","evidence_ids":["string"]}`,

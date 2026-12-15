@@ -1,3 +1,4 @@
+import { formatCurrency } from "@/lib/format";
 import type {
   IndicatorSeries,
   IndicatorSignalBreakdown,
@@ -368,7 +369,8 @@ export function scoreToBias(score: number): SignalBias {
 
 export function summarizeTechnicals(
   bars: OHLCVBar[],
-  indicators: IndicatorSeries
+  indicators: IndicatorSeries,
+  currency = "USD"
 ): TechnicalSummary {
   const latestClose = bars.length > 0 ? bars[bars.length - 1].close : 0;
   const latestRsi = lastValid(indicators.rsi14);
@@ -411,7 +413,7 @@ export function summarizeTechnicals(
       weightedSum += weight;
       signals.push({
         name: "Trend (SMA 20 / 50)",
-        value: `$${latestSma20.toFixed(2)} / ${latestSma50 ? `$${latestSma50.toFixed(2)}` : "N/A"}`,
+        value: `${formatCurrency(latestSma20, currency)} / ${latestSma50 ? formatCurrency(latestSma50, currency) : "N/A"}`,
         bias: "bullish",
         detail: "Price trading above short- and medium-term moving averages.",
         weight,
@@ -420,7 +422,7 @@ export function summarizeTechnicals(
       weightedSum -= weight;
       signals.push({
         name: "Trend (SMA 20 / 50)",
-        value: `$${latestSma20.toFixed(2)} / ${latestSma50 ? `$${latestSma50.toFixed(2)}` : "N/A"}`,
+        value: `${formatCurrency(latestSma20, currency)} / ${latestSma50 ? formatCurrency(latestSma50, currency) : "N/A"}`,
         bias: "bearish",
         detail: "Price trading below key 20- and 50-period moving averages.",
         weight,
@@ -428,7 +430,7 @@ export function summarizeTechnicals(
     } else {
       signals.push({
         name: "Trend (SMA 20 / 50)",
-        value: `$${latestSma20.toFixed(2)} / ${latestSma50 ? `$${latestSma50.toFixed(2)}` : "N/A"}`,
+        value: `${formatCurrency(latestSma20, currency)} / ${latestSma50 ? formatCurrency(latestSma50, currency) : "N/A"}`,
         bias: "neutral",
         detail: "Price is consolidating between the 20- and 50-period averages.",
         weight,
@@ -446,7 +448,7 @@ export function summarizeTechnicals(
       weightedSum += weight;
       signals.push({
         name: "Long-Term Regime (SMA 200)",
-        value: `$${latestSma200.toFixed(2)}`,
+        value: formatCurrency(latestSma200, currency),
         bias: "bullish",
         detail: "Primary uptrend intact with price & 50-SMA above 200-SMA.",
         weight,
@@ -455,7 +457,7 @@ export function summarizeTechnicals(
       weightedSum -= weight;
       signals.push({
         name: "Long-Term Regime (SMA 200)",
-        value: `$${latestSma200.toFixed(2)}`,
+        value: formatCurrency(latestSma200, currency),
         bias: "bearish",
         detail: "Price remains below the 200-period secular trend baseline.",
         weight,
@@ -463,7 +465,7 @@ export function summarizeTechnicals(
     } else {
       signals.push({
         name: "Long-Term Regime (SMA 200)",
-        value: `$${latestSma200.toFixed(2)}`,
+        value: formatCurrency(latestSma200, currency),
         bias: "neutral",
         detail: "Mixed long-term structure near the 200-period baseline.",
         weight,

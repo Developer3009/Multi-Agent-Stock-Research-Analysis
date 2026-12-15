@@ -1,18 +1,32 @@
-import { formatCompactNumber, formatCurrency } from "@/lib/format";
+import { formatCurrency, formatMarketCap } from "@/lib/format";
 import type { StockDetailPayload } from "@/types/stock";
 
 export function buildReportMarkdown(payload: StockDetailPayload): string {
   const docs = payload.sourceDocuments ?? [];
   const risk = payload.riskMetrics;
   const dq = payload.dataQuality;
+  const currency = payload.quote.currency || "USD";
+
+  const isSimulated = payload.source === "simulated" || Boolean(dq?.staleData);
 
   const lines: string[] = [
     `# ${payload.quote.name} (${payload.quote.symbol}) — Lucid Trade AI Research Report`,
     "",
+    `> **Educational Research Only — Not Investment Advice:** Nothing in this report constitutes financial advice or a buy/sell recommendation.`,
+    ...(isSimulated
+      ? [
+          "",
+          `> **WARNING — SIMULATED / FALLBACK MARKET DATA:** Live exchange feeds were unavailable or Simulated mode was selected. Prices, OHLCV indicators, and citations reflect deterministic fallback models rather than live exchange prints.`,
+        ]
+      : []),
+    "",
     `- **Research generated at:** ${payload.analysis.generatedAt}`,
     `- **Data as of:** ${dq?.dataAsOf ?? payload.quote.updatedAt}`,
     `- **Primary price provider:** ${payload.source.toUpperCase()} (${payload.sourceNote})`,
-    `- **CIK:** ${payload.fundamentals.cik ?? "Not resolved"}`,
+    `- **Exchange / Currency:** ${payload.quote.exchange} (${currency})`,
+    ...(currency === "INR"
+      ? []
+      : [`- **CIK:** ${payload.fundamentals.cik ?? "Not resolved"}`]),
     `- **Synthesis engine:** ${payload.analysis.engine}`,
     "",
     `## 1. Executive Overview`,
@@ -32,8 +46,8 @@ export function buildReportMarkdown(payload: StockDetailPayload): string {
   lines.push(
     "",
     `## 3. Fundamental Metrics (Provider Facts + Calculated Ratios)`,
-    `- **Market Cap:** $${formatCompactNumber(payload.quote.marketCap)}`,
-    `- **Latest Close:** ${formatCurrency(payload.quote.price)}`,
+    `- **Market Cap:** ${formatMarketCap(payload.quote.marketCap, currency)}`,
+    `- **Latest Close:** ${formatCurrency(payload.quote.price, currency)}`,
     `- **P/E (TTM / Forward):** ${payload.fundamentals.peRatio ?? "N/A"}x / ${payload.fundamentals.forwardPe ?? "N/A"}x`,
     `- **Revenue Growth (YoY):** ${payload.fundamentals.revenueGrowthPct !== null ? `${payload.fundamentals.revenueGrowthPct.toFixed(1)}%` : "N/A"}`,
     `- **Profit Margin:** ${payload.fundamentals.profitMarginPct !== null ? `${payload.fundamentals.profitMarginPct.toFixed(1)}%` : "N/A"}`,
@@ -44,8 +58,8 @@ export function buildReportMarkdown(payload: StockDetailPayload): string {
     `- **Composite Technical Bias:** ${payload.technicalSummary.overallBias} (${payload.technicalSummary.score}/100)`,
     `- **RSI-14 (Wilder):** ${payload.technicalSummary.latestRsi?.toFixed(1) ?? "N/A"}`,
     `- **MACD (12/26/9):** ${payload.technicalSummary.latestMacd?.toFixed(2) ?? "N/A"}`,
-    `- **SMA-50 / SMA-200:** ${payload.technicalSummary.latestSma50?.toFixed(2) ?? "N/A"} / ${payload.technicalSummary.latestSma200?.toFixed(2) ?? "N/A"}`,
-    `- **Support / Resistance:** $${payload.technicalSummary.supportLevel.toFixed(2)} / $${payload.technicalSummary.resistanceLevel.toFixed(2)}`,
+    `- **SMA-50 / SMA-200:** ${payload.technicalSummary.latestSma50 != null ? formatCurrency(payload.technicalSummary.latestSma50, currency) : "N/A"} / ${payload.technicalSummary.latestSma200 != null ? formatCurrency(payload.technicalSummary.latestSma200, currency) : "N/A"}`,
+    `- **Support / Resistance:** ${formatCurrency(payload.technicalSummary.supportLevel, currency)} / ${formatCurrency(payload.technicalSummary.resistanceLevel, currency)}`,
     "",
     `## 5. Risk & Agent Alignment`,
     `- **Annualized Historical Volatility:** ${risk?.annualizedVolatilityPct !== null && risk?.annualizedVolatilityPct !== undefined ? `${risk.annualizedVolatilityPct.toFixed(1)}%` : "N/A"}`,
@@ -57,7 +71,7 @@ export function buildReportMarkdown(payload: StockDetailPayload): string {
           `## 6. Statistical ML Scenarios (${payload.mlForecast.modelName})`,
           ...payload.mlForecast.horizons.map(
             (h) =>
-              `- **${h.horizonDays}-Day Range:** Bear $${h.bearPrice.toFixed(2)} (${h.bearReturnPct}%) · Base $${h.basePrice.toFixed(2)} (${h.baseReturnPct}%) · Bull $${h.bullPrice.toFixed(2)} (${h.bullReturnPct}%) | Hit-Rate: ${h.directionalHitRatePct !== null ? `${h.directionalHitRatePct}%` : "N/A"} | RMSE: ${h.rmsePct !== null ? `${h.rmsePct}%` : "N/A"} (${h.confidence})`
+              `- **${h.horizonDays}-Day Range:** Bear ${formatCurrency(h.bearPrice, currency)} (${h.bearReturnPct}%) · Base ${formatCurrency(h.basePrice, currency)} (${h.baseReturnPct}%) · Bull ${formatCurrency(h.bullPrice, currency)} (${h.bullReturnPct}%) | Hit-Rate: ${h.directionalHitRatePct !== null ? `${h.directionalHitRatePct}%` : "N/A"} | RMSE: ${h.rmsePct !== null ? `${h.rmsePct}%` : "N/A"} (${h.confidence})`
           ),
           `> ${payload.mlForecast.disclaimer}`,
           "",

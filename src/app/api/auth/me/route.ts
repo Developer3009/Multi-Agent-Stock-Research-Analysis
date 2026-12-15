@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  getAdminEmail,
   getAuthenticatedSessionContext,
   getAuthenticatedUser,
   isGoogleOAuthConfigured,
@@ -24,7 +23,6 @@ export async function GET(request: NextRequest) {
         }
       : null,
     googleConfigured: isGoogleOAuthConfigured(),
-    adminEmail: getAdminEmail(),
   });
 }
 

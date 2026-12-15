@@ -24,8 +24,27 @@ export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const requestId =
     request.headers.get("x-request-id")?.trim() || globalThis.crypto.randomUUID();
+  const nonceBytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(nonceBytes);
+  const nonce = Buffer.from(nonceBytes).toString("base64");
+
+  const isDev = process.env.NODE_ENV !== "production";
+  const cspHeader = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    "img-src 'self' data: https://lh3.googleusercontent.com",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self' https://accounts.google.com",
+  ].join("; ");
+
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-request-id", requestId);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", cspHeader);
 
   const isProtectedApi = PROTECTED_API_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)
@@ -39,6 +58,7 @@ export async function middleware(request: NextRequest) {
       request: { headers: requestHeaders },
     });
     res.headers.set("X-Request-Id", requestId);
+    res.headers.set("Content-Security-Policy", cspHeader);
     return res;
   }
 
@@ -60,6 +80,7 @@ export async function middleware(request: NextRequest) {
         { status: 401 }
       );
       res.headers.set("X-Request-Id", requestId);
+      res.headers.set("Content-Security-Policy", cspHeader);
       return res;
     }
 
@@ -67,6 +88,7 @@ export async function middleware(request: NextRequest) {
     loginUrl.searchParams.set("next", `${pathname}${search}`);
     const response = NextResponse.redirect(loginUrl);
     response.headers.set("X-Request-Id", requestId);
+    response.headers.set("Content-Security-Policy", cspHeader);
     if (token) {
       response.cookies.set("stockmind_session", "", { path: "/", maxAge: 0 });
     }
@@ -77,16 +99,12 @@ export async function middleware(request: NextRequest) {
     request: { headers: requestHeaders },
   });
   res.headers.set("X-Request-Id", requestId);
+  res.headers.set("Content-Security-Policy", cspHeader);
   return res;
 }
 
 export const config = {
   matcher: [
-    "/dashboard/:path*",
-    "/report/:path*",
-    "/compare/:path*",
-    "/history/:path*",
-    "/settings/:path*",
-    "/api/:path*",
+    "/((?!_next/static|_next/image|favicon.ico|icon.svg).*)",
   ],
 };

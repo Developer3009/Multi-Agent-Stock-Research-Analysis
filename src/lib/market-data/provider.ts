@@ -23,6 +23,7 @@ import {
   isHermesCliEnabled,
   isNvidiaNimEnabled,
 } from "@/lib/agents/llm-adapter";
+import { normalizeCurrencyCode } from "@/lib/format";
 import { buildReportMarkdown } from "@/lib/markdown-report";
 import { computeMlForecast } from "@/lib/ml-forecast";
 import {
@@ -108,8 +109,7 @@ export async function getProviderStatus(): Promise<ProviderStatus> {
       process.env.GOOGLE_CLIENT_ID?.trim() &&
         process.env.GOOGLE_CLIENT_SECRET?.trim()
     ),
-    secUserAgentEmail:
-      process.env.APP_ADMIN_EMAIL?.trim() || "divyeshlaptopa15@gmail.com",
+    secUserAgentEmail: process.env.APP_ADMIN_EMAIL?.trim() || undefined,
     alphaVantageCallsToday,
     alphaVantageDailyLimit: MAX_ALPHA_VANTAGE_CALLS_PER_DAY,
     userReportsDailyLimit: USER_REPORTS_DAILY_LIMIT,
@@ -233,11 +233,31 @@ async function fetchYahooStock(
     const avgVol =
       bars.reduce((acc, b) => acc + b.volume, 0) / Math.max(1, bars.length);
 
+    const upperSymbol = (meta.symbol ?? symbol).toUpperCase();
+    const rawExch = (
+      meta.exchangeName ??
+      meta.fullExchangeName ??
+      seedProfile.exchange
+    ).toUpperCase();
+    const normalizedExchange =
+      rawExch === "NSI" || upperSymbol.endsWith(".NS")
+        ? "NSE"
+        : rawExch === "BOM" || rawExch === "BSE" || upperSymbol.endsWith(".BO")
+          ? "BSE"
+          : rawExch === "NMS" || rawExch === "NGM"
+            ? "NASDAQ"
+            : rawExch === "NYQ"
+              ? "NYSE"
+              : meta.fullExchangeName ?? meta.exchangeName ?? seedProfile.exchange;
+    const resolvedCurrency = meta.currency?.trim()
+      ? normalizeCurrencyCode(meta.currency, upperSymbol)
+      : normalizeCurrencyCode(seedProfile.currency, upperSymbol);
+
     const quote: StockQuote = {
-      symbol: (meta.symbol ?? symbol).toUpperCase(),
+      symbol: upperSymbol,
       name: meta.longName ?? meta.shortName ?? seedProfile.name,
-      exchange: meta.fullExchangeName ?? meta.exchangeName ?? seedProfile.exchange,
-      currency: meta.currency ?? "USD",
+      exchange: normalizedExchange,
+      currency: resolvedCurrency,
       sector: seedProfile.sector,
       industry: seedProfile.industry,
       price: Math.round(price * 100) / 100,
@@ -499,7 +519,7 @@ export async function getStockAnalysisPayload(
   timeframe: Timeframe = "3M",
   mode: ProviderMode = "auto"
 ): Promise<StockDetailPayload> {
-  const symbol = rawSymbol.trim().toUpperCase().replace(/[^A-Z0-9.-]/g, "") || "AAPL";
+  const symbol = rawSymbol.trim().toUpperCase().replace(/[^A-Z0-9.&-]/g, "") || "AAPL";
   const cacheKey = `${mode}:${symbol}:${timeframe}:${new Date()
     .toISOString()
     .slice(0, 10)}`;
@@ -513,7 +533,13 @@ export async function getStockAnalysisPayload(
       cached.markdown &&
       cached.mlForecast
     ) {
-      return cached;
+      return {
+        ...cached,
+        quote: {
+          ...cached.quote,
+          currency: normalizeCurrencyCode(cached.quote.currency, cached.quote.symbol || symbol),
+        },
+      };
     }
   } catch {
     // ignore cache read failures and compute fresh
@@ -532,9 +558,12 @@ export async function getStockAnalysisPayload(
   let secFactsAvailable = false;
 
   if (mode === "auto") {
+    const isIndianSymbol = symbol.endsWith(".NS") || symbol.endsWith(".BO");
     const [yahoo, secSnapshot] = await Promise.all([
       fetchYahooStock(symbol, timeframe),
-      fetchSecCompanySnapshot({ symbol, knownCik: profile.fundamentals.cik }),
+      isIndianSymbol
+        ? Promise.resolve(null)
+        : fetchSecCompanySnapshot({ symbol, knownCik: profile.fundamentals.cik }),
     ]);
 
     if (yahoo) {
@@ -577,7 +606,7 @@ export async function getStockAnalysisPayload(
       if (sourceNote && secFactsAvailable) {
         sourceNote = `${sourceNote} Enriched with SEC EDGAR XBRL & filings.`;
       }
-    } else {
+    } else if (!symbol.endsWith(".NS") && !symbol.endsWith(".BO")) {
       warnings.push("SEC EDGAR live feed unreachable or CIK unavailable; using cached fundamentals profile.");
     }
 
@@ -629,7 +658,11 @@ export async function getStockAnalysisPayload(
       : bars;
 
   const fullIndicators = computeIndicators(indicatorBars);
-  const technicalSummary = summarizeTechnicals(indicatorBars, fullIndicators);
+  const technicalSummary = summarizeTechnicals(
+    indicatorBars,
+    fullIndicators,
+    quote.currency
+  );
   const riskMetrics = computeRiskMetrics(bars, timeframe);
   const mlForecast = computeMlForecast(indicatorBars, fullIndicators);
 

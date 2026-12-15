@@ -23,7 +23,6 @@ interface StockMindContextValue {
   user: AuthUser | null;
   authLoading: boolean;
   googleConfigured: boolean;
-  adminEmail: string;
   refreshWorkspace: () => Promise<void>;
   updateDisplayName: (
     name: string
@@ -60,7 +59,6 @@ export function StockMindProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [googleConfigured, setGoogleConfigured] = useState(false);
-  const [adminEmail, setAdminEmail] = useState("divyeshlaptopa15@gmail.com");
 
   const [watchlist, setWatchlist] =
     useState<WatchlistEntry[]>(DEFAULT_WATCHLIST);
@@ -82,10 +80,8 @@ export function StockMindProvider({ children }: { children: React.ReactNode }) {
       const meJson = (await meRes.json()) as {
         user: AuthUser | null;
         googleConfigured?: boolean;
-        adminEmail?: string;
       };
       setGoogleConfigured(Boolean(meJson.googleConfigured));
-      if (meJson.adminEmail) setAdminEmail(meJson.adminEmail);
       setUser(meJson.user);
 
       if (!meJson.user) {
@@ -277,7 +273,6 @@ export function StockMindProvider({ children }: { children: React.ReactNode }) {
         user,
         authLoading,
         googleConfigured,
-        adminEmail,
         refreshWorkspace,
         updateDisplayName,
         signOut,

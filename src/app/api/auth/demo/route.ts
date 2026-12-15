@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   attachSessionCookie,
@@ -13,8 +14,6 @@ import {
 } from "@/lib/rate-limit";
 import { verifySameOrigin } from "@/lib/security";
 
-const DEMO_WORKSPACE_EMAIL = "demo@lucidtrade.local";
-
 export async function POST(request: NextRequest) {
   const csrfError = verifySameOrigin(request);
   if (csrfError) return csrfError;
@@ -29,9 +28,10 @@ export async function POST(request: NextRequest) {
     return createRateLimitErrorResponse(rl);
   }
 
+  const demoSlug = crypto.randomBytes(6).toString("hex");
   const user = await upsertOAuthUser({
-    email: DEMO_WORKSPACE_EMAIL,
-    name: "Demo Researcher (Lucid Trade AI)",
+    email: `demo-${demoSlug}@demo.lucidtrade.local`,
+    name: `Demo Guest (${demoSlug.slice(0, 4).toUpperCase()})`,
     provider: "demo",
   });
 

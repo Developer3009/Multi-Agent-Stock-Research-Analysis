@@ -1,3 +1,4 @@
+import { formatCurrency, formatMarketCap } from "@/lib/format";
 import type {
   FundamentalScorecard,
   NewsItem,
@@ -203,19 +204,19 @@ export function scoreFundamentals(
     if (impliedUpside >= 12) {
       score += 5;
       highlights.push(
-        `Consensus target ($${fundamentals.analystTargetPrice.toFixed(2)}) implies +${impliedUpside.toFixed(1)}% upside.`
+        `Consensus target (${formatCurrency(fundamentals.analystTargetPrice, quote.currency)}) implies +${impliedUpside.toFixed(1)}% upside.`
       );
     } else if (impliedUpside <= -8) {
       score -= 5;
       risks.push(
-        `Trading above consensus target ($${fundamentals.analystTargetPrice.toFixed(2)}).`
+        `Trading above consensus target (${formatCurrency(fundamentals.analystTargetPrice, quote.currency)}).`
       );
     }
   }
 
   if (highlights.length === 0) {
     highlights.push(
-      `Market capitalization of $${(quote.marketCap / 1e9).toFixed(1)}B provides institutional liquidity.`
+      `Market capitalization of ${formatMarketCap(quote.marketCap, quote.currency)} provides institutional liquidity.`
     );
   }
   if (risks.length === 0) {
@@ -266,25 +267,25 @@ export function buildQuantAnalysis(params: {
 
   const headline = `${quote.symbol} shows ${stance.toLowerCase()} alignment (${compositeScore}/100) — ${technicalSummary.overallBias.toLowerCase()} technicals paired with Grade ${fundamentalScorecard.grade} fundamentals.`;
 
-  const summary = `${quote.name} (${quote.symbol}) trades at $${quote.price.toFixed(2)} (${quote.changePercent >= 0 ? "+" : ""}${quote.changePercent.toFixed(2)}% today), positioned at the ${rangePos}th percentile of its 52-week range ($${quote.low52W.toFixed(2)} – $${quote.high52W.toFixed(2)}). Technical momentum registers ${technicalSummary.overallBias} (score ${technicalSummary.score > 0 ? "+" : ""}${technicalSummary.score}), while news flow leans ${sentimentSummary.label.toLowerCase()}.`;
+  const summary = `${quote.name} (${quote.symbol}) trades at ${formatCurrency(quote.price, quote.currency)} (${quote.changePercent >= 0 ? "+" : ""}${quote.changePercent.toFixed(2)}% today), positioned at the ${rangePos}th percentile of its 52-week range (${formatCurrency(quote.low52W, quote.currency)} – ${formatCurrency(quote.high52W, quote.currency)}). Technical momentum registers ${technicalSummary.overallBias} (score ${technicalSummary.score > 0 ? "+" : ""}${technicalSummary.score}), while news flow leans ${sentimentSummary.label.toLowerCase()}.`;
 
   const bullCase = [
     ...fundamentalScorecard.highlights.slice(0, 2),
     technicalSummary.score >= 15
-      ? `Positive chart momentum with nearby support around $${technicalSummary.supportLevel.toFixed(2)}.`
-      : `Potential mean-reversion setup if buyers defend the $${technicalSummary.supportLevel.toFixed(2)} support zone.`,
+      ? `Positive chart momentum with nearby support around ${formatCurrency(technicalSummary.supportLevel, quote.currency)}.`
+      : `Potential mean-reversion setup if buyers defend the ${formatCurrency(technicalSummary.supportLevel, quote.currency)} support zone.`,
   ];
 
   const bearCase = [
     ...fundamentalScorecard.risks.slice(0, 2),
-    `Near-term overhead resistance sits near $${technicalSummary.resistanceLevel.toFixed(2)}${technicalSummary.volatilityPct ? ` with ${technicalSummary.volatilityPct.toFixed(1)}% daily ATR volatility` : ""}.`,
+    `Near-term overhead resistance sits near ${formatCurrency(technicalSummary.resistanceLevel, quote.currency)}${technicalSummary.volatilityPct ? ` with ${technicalSummary.volatilityPct.toFixed(1)}% daily ATR volatility` : ""}.`,
   ];
 
   const catalysts = [
     fundamentals.analystTargetPrice
-      ? `Street target benchmark: $${fundamentals.analystTargetPrice.toFixed(2)}`
-      : `52-week breakout watch above $${quote.high52W.toFixed(2)}`,
-    `Key technical inflection: Support $${technicalSummary.supportLevel.toFixed(2)} / Resistance $${technicalSummary.resistanceLevel.toFixed(2)}`,
+      ? `Street target benchmark: ${formatCurrency(fundamentals.analystTargetPrice, quote.currency)}`
+      : `52-week breakout watch above ${formatCurrency(quote.high52W, quote.currency)}`,
+    `Key technical inflection: Support ${formatCurrency(technicalSummary.supportLevel, quote.currency)} / Resistance ${formatCurrency(technicalSummary.resistanceLevel, quote.currency)}`,
     `News sentiment balance: ${sentimentSummary.positiveCount} positive, ${sentimentSummary.neutralCount} neutral, ${sentimentSummary.negativeCount} negative`,
   ];
 

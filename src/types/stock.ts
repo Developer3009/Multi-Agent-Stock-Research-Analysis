@@ -289,12 +289,13 @@ export interface PortfolioHolding {
 
 export interface ProviderStatus {
   yahooFinance: boolean;
-  alphaVantageConfigured: boolean;
-  finnhubConfigured: boolean;
-  geminiConfigured: boolean;
-  openaiConfigured: boolean;
+  alphaVantageConfigured?: boolean;
+  finnhubConfigured?: boolean;
+  geminiConfigured?: boolean;
+  openaiConfigured?: boolean;
   hermesCliConfigured?: boolean;
   nvidiaNimConfigured?: boolean;
+  llmConfigured?: boolean;
   llmModel?: string;
   googleOAuthConfigured?: boolean;
   secUserAgentEmail?: string;

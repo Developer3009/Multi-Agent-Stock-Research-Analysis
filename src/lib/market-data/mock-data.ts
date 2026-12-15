@@ -12,6 +12,7 @@ export interface StockSeedProfile {
   symbol: string;
   name: string;
   exchange: string;
+  currency?: "USD" | "INR";
   sector: string;
   industry: string;
   type: "EQUITY" | "ETF";
@@ -638,6 +639,439 @@ export const CURATED_STOCKS: Record<string, StockSeedProfile> = {
       },
     ],
   },
+  "RELIANCE.NS": {
+    symbol: "RELIANCE.NS",
+    name: "Reliance Industries Ltd.",
+    exchange: "NSE",
+    currency: "INR",
+    sector: "Energy & Conglomerates",
+    industry: "Oil, Gas, Retail & Telecom",
+    type: "EQUITY",
+    basePrice: 1285.4,
+    dailyDrift: 0.00042,
+    volatility: 0.015,
+    marketCap: 17.39e12,
+    avgVolume: 9_450_000,
+    fundamentals: {
+      peRatio: 25.4,
+      forwardPe: 22.1,
+      eps: 50.6,
+      revenueGrowthPct: 8.9,
+      revenueCagr5YPct: 10.4,
+      operatingMarginPct: 16.8,
+      profitMarginPct: 8.6,
+      roePct: 9.8,
+      debtToEquity: 0.42,
+      dividendYieldPct: 0.39,
+      beta: 1.06,
+      freeCashFlowB: 420.0,
+      analystTargetPrice: 1460.0,
+      annualizedVolatilityPct: 21.4,
+      maxDrawdown1YPct: -16.8,
+      maxDrawdown5YPct: -24.5,
+      drawdownRecoveryMonths: 8,
+      historicalPeriod: "FY2017–FY2026",
+      historicalSummary:
+        "Jio digital services and Reliance Retail expanded EBITDA share from 28% to over 52%, reducing cyclical refining earnings volatility.",
+      marginShift: "12.4% → 16.8%",
+      balanceSheetNote:
+        "Net debt-to-EBITDA remains conservative below 0.9x as telecom and retail capex intensity moderates.",
+      valuationHistoryNote:
+        "Trading near 10-year median EV/EBITDA with retail and digital sum-of-the-parts re-rating.",
+      earningsToneNote:
+        "Management highlighted 5G ARPU progression and new-energy gigafactory commissioning milestones.",
+      analystFocusNote:
+        "Key focus on Jio tariff flow-through and O2C refining margin normalization.",
+      description:
+        "India's largest private-sector conglomerate spanning energy, petrochemicals, Jio digital services, and Reliance Retail.",
+    },
+    headlines: [
+      {
+        title: "Reliance Jio subscriber additions and ARPU lift quarterly telecom EBITDA",
+        publisher: "Mint Markets",
+      },
+      {
+        title: "Reliance Retail expands store footprint across Tier-2 Indian cities",
+        publisher: "Economic Times",
+      },
+      {
+        title: "Analysts track O2C refining margins and green energy capex schedule",
+        publisher: "Moneycontrol",
+      },
+    ],
+  },
+  "TCS.NS": {
+    symbol: "TCS.NS",
+    name: "Tata Consultancy Services Ltd.",
+    exchange: "NSE",
+    currency: "INR",
+    sector: "Information Technology",
+    industry: "IT Services & Consulting",
+    type: "EQUITY",
+    basePrice: 4125.8,
+    dailyDrift: 0.00038,
+    volatility: 0.013,
+    marketCap: 14.92e12,
+    avgVolume: 2_380_000,
+    fundamentals: {
+      peRatio: 30.8,
+      forwardPe: 27.6,
+      eps: 133.9,
+      revenueGrowthPct: 6.4,
+      revenueCagr5YPct: 9.7,
+      operatingMarginPct: 24.7,
+      profitMarginPct: 19.3,
+      roePct: 51.4,
+      debtToEquity: 0.09,
+      dividendYieldPct: 1.42,
+      beta: 0.78,
+      freeCashFlowB: 485.0,
+      analystTargetPrice: 4480.0,
+      annualizedVolatilityPct: 18.2,
+      maxDrawdown1YPct: -12.6,
+      maxDrawdown5YPct: -22.1,
+      drawdownRecoveryMonths: 9,
+      historicalPeriod: "FY2017–FY2026",
+      historicalSummary:
+        "Industry-leading EBIT margins (~24.7%) and >50% ROE supported consistent dividend payouts and buybacks.",
+      marginShift: "24.1% → 24.7%",
+      balanceSheetNote:
+        "Virtually debt-free balance sheet with strong cash conversion above 100% of net profit.",
+      valuationHistoryNote:
+        "Multiple reflects defensive BFSI deal pipeline and cloud transformation demand.",
+      earningsToneNote:
+        "Total contract value (TCV) deal wins remained resilient across North America and UK.",
+      analystFocusNote:
+        "Client discretionary IT spend recovery and GenAI enterprise deployment velocity.",
+      description:
+        "Global IT services, consulting, and enterprise digital transformation leader headquartered in Mumbai.",
+    },
+    headlines: [
+      {
+        title: "TCS reports strong TCV order book led by BFSI and cloud modernization",
+        publisher: "Economic Times",
+      },
+      {
+        title: "Operating margins hold steady near 25% band despite wage revisions",
+        publisher: "Mint Markets",
+      },
+      {
+        title: "Enterprise AI adoption pipelines expand across European clients",
+        publisher: "Business Standard",
+      },
+    ],
+  },
+  "HDFCBANK.NS": {
+    symbol: "HDFCBANK.NS",
+    name: "HDFC Bank Ltd.",
+    exchange: "NSE",
+    currency: "INR",
+    sector: "Financial Services",
+    industry: "Private Sector Banking",
+    type: "EQUITY",
+    basePrice: 1764.2,
+    dailyDrift: 0.0004,
+    volatility: 0.014,
+    marketCap: 13.45e12,
+    avgVolume: 14_800_000,
+    fundamentals: {
+      peRatio: 19.6,
+      forwardPe: 17.4,
+      eps: 90.0,
+      revenueGrowthPct: 12.2,
+      revenueCagr5YPct: 14.5,
+      operatingMarginPct: 28.4,
+      profitMarginPct: 21.8,
+      roePct: 16.7,
+      debtToEquity: 1.15,
+      dividendYieldPct: 1.11,
+      beta: 0.94,
+      freeCashFlowB: 510.0,
+      analystTargetPrice: 1980.0,
+      annualizedVolatilityPct: 19.1,
+      maxDrawdown1YPct: -14.2,
+      maxDrawdown5YPct: -21.8,
+      drawdownRecoveryMonths: 7,
+      historicalPeriod: "FY2017–FY2026",
+      historicalSummary:
+        "Post-merger deposit mobilization and stable net interest margins (~3.45%) anchor long-term book value compounding.",
+      marginShift: "3.42% → 3.48% NIM",
+      balanceSheetNote:
+        "Gross NPA remains disciplined near 1.3% with healthy PCR and Tier-1 capital adequacy.",
+      valuationHistoryNote:
+        "Price-to-Book trades below 10-year historical average, offering mean-reversion upside.",
+      earningsToneNote:
+        "Management prioritized deposit growth over high-cost wholesale borrowing to improve LDR.",
+      analystFocusNote:
+        "Deposit accretion pace and retail credit cost trajectory.",
+      description:
+        "India's largest private-sector bank by assets and market capitalization, offering retail, wholesale, and treasury banking.",
+    },
+    headlines: [
+      {
+        title: "HDFC Bank deposit growth outpaces loan book as LDR normalizes",
+        publisher: "Moneycontrol",
+      },
+      {
+        title: "Asset quality stays benign with gross NPA steady near 1.3%",
+        publisher: "Economic Times",
+      },
+      {
+        title: "Brokerages highlight attractive P/B valuation vs historical band",
+        publisher: "Mint Markets",
+      },
+    ],
+  },
+  "INFY.NS": {
+    symbol: "INFY.NS",
+    name: "Infosys Ltd.",
+    exchange: "NSE",
+    currency: "INR",
+    sector: "Information Technology",
+    industry: "IT Services & Consulting",
+    type: "EQUITY",
+    basePrice: 1892.5,
+    dailyDrift: 0.00044,
+    volatility: 0.015,
+    marketCap: 7.86e12,
+    avgVolume: 6_900_000,
+    fundamentals: {
+      peRatio: 28.4,
+      forwardPe: 25.1,
+      eps: 66.6,
+      revenueGrowthPct: 7.1,
+      revenueCagr5YPct: 10.8,
+      operatingMarginPct: 21.1,
+      profitMarginPct: 16.8,
+      roePct: 31.8,
+      debtToEquity: 0.08,
+      dividendYieldPct: 2.05,
+      beta: 0.91,
+      freeCashFlowB: 295.0,
+      analystTargetPrice: 2080.0,
+      annualizedVolatilityPct: 20.5,
+      maxDrawdown1YPct: -15.3,
+      maxDrawdown5YPct: -26.4,
+      drawdownRecoveryMonths: 10,
+      description:
+        "Global digital services and AI-first consulting company powering enterprise cloud and Topaz AI transformations.",
+    },
+    headlines: [
+      {
+        title: "Infosys raises constant-currency revenue guidance on large deal ramp-ups",
+        publisher: "Economic Times",
+      },
+      {
+        title: "Topaz AI platform wins multi-year European manufacturing mandate",
+        publisher: "Business Standard",
+      },
+    ],
+  },
+  "ICICIBANK.NS": {
+    symbol: "ICICIBANK.NS",
+    name: "ICICI Bank Ltd.",
+    exchange: "NSE",
+    currency: "INR",
+    sector: "Financial Services",
+    industry: "Private Sector Banking",
+    type: "EQUITY",
+    basePrice: 1318.9,
+    dailyDrift: 0.00048,
+    volatility: 0.015,
+    marketCap: 9.31e12,
+    avgVolume: 12_400_000,
+    fundamentals: {
+      peRatio: 19.8,
+      forwardPe: 17.9,
+      eps: 66.6,
+      revenueGrowthPct: 15.1,
+      revenueCagr5YPct: 16.4,
+      operatingMarginPct: 31.0,
+      profitMarginPct: 24.2,
+      roePct: 18.6,
+      debtToEquity: 1.08,
+      dividendYieldPct: 0.76,
+      beta: 0.98,
+      freeCashFlowB: 380.0,
+      analystTargetPrice: 1485.0,
+      annualizedVolatilityPct: 19.7,
+      maxDrawdown1YPct: -11.4,
+      maxDrawdown5YPct: -19.8,
+      drawdownRecoveryMonths: 6,
+      description:
+        "Leading Indian private-sector bank recognized for strong RoA, digital banking adoption, and granular retail credit.",
+    },
+    headlines: [
+      {
+        title: "ICICI Bank delivers industry-leading RoA and resilient net interest margins",
+        publisher: "Mint Markets",
+      },
+      {
+        title: "Retail and SME loan growth stays disciplined with low credit costs",
+        publisher: "Moneycontrol",
+      },
+    ],
+  },
+  "SBIN.NS": {
+    symbol: "SBIN.NS",
+    name: "State Bank of India",
+    exchange: "NSE",
+    currency: "INR",
+    sector: "Financial Services",
+    industry: "Public Sector Banking",
+    type: "EQUITY",
+    basePrice: 842.6,
+    dailyDrift: 0.00045,
+    volatility: 0.017,
+    marketCap: 7.52e12,
+    avgVolume: 18_200_000,
+    fundamentals: {
+      peRatio: 10.8,
+      forwardPe: 9.7,
+      eps: 78.0,
+      revenueGrowthPct: 11.8,
+      revenueCagr5YPct: 13.9,
+      operatingMarginPct: 26.2,
+      profitMarginPct: 18.4,
+      roePct: 17.9,
+      debtToEquity: 1.35,
+      dividendYieldPct: 1.63,
+      beta: 1.14,
+      freeCashFlowB: 410.0,
+      analystTargetPrice: 960.0,
+      annualizedVolatilityPct: 23.8,
+      maxDrawdown1YPct: -17.5,
+      maxDrawdown5YPct: -25.1,
+      drawdownRecoveryMonths: 7,
+      description:
+        "India's largest public-sector bank serving over 500M customers across retail, corporate, and government banking.",
+    },
+    headlines: [
+      {
+        title: "SBI corporate credit pipeline expands alongside steady CASA ratio",
+        publisher: "Economic Times",
+      },
+      {
+        title: "PSU bank leader reports multi-year low net NPA ratio",
+        publisher: "Business Standard",
+      },
+    ],
+  },
+  "TMPV.NS": {
+    symbol: "TMPV.NS",
+    name: "Tata Motors Passenger Vehicles Ltd.",
+    exchange: "NSE",
+    currency: "INR",
+    sector: "Consumer Cyclical",
+    industry: "Automobiles & EVs",
+    type: "EQUITY",
+    basePrice: 794.3,
+    dailyDrift: 0.0004,
+    volatility: 0.021,
+    marketCap: 2.92e12,
+    avgVolume: 11_900_000,
+    fundamentals: {
+      peRatio: 11.4,
+      forwardPe: 10.2,
+      eps: 69.7,
+      revenueGrowthPct: 9.2,
+      revenueCagr5YPct: 11.5,
+      operatingMarginPct: 13.8,
+      profitMarginPct: 7.4,
+      roePct: 24.5,
+      debtToEquity: 0.85,
+      dividendYieldPct: 0.75,
+      beta: 1.28,
+      freeCashFlowB: 195.0,
+      analystTargetPrice: 925.0,
+      annualizedVolatilityPct: 28.4,
+      maxDrawdown1YPct: -29.2,
+      maxDrawdown5YPct: -36.5,
+      drawdownRecoveryMonths: 11,
+      description:
+        "Demerged passenger vehicle and Jaguar Land Rover (JLR) automotive leader powering India's EV and SUV markets.",
+    },
+    headlines: [
+      {
+        title: "Tata Motors Passenger Vehicles (TMPV) expands domestic EV lineup",
+        publisher: "Mint Markets",
+      },
+      {
+        title: "JLR free cash flow supports TMPV balance-sheet deleveraging roadmap",
+        publisher: "Moneycontrol",
+      },
+    ],
+  },
+  "RELIANCE.BO": {
+    symbol: "RELIANCE.BO",
+    name: "Reliance Industries Ltd. (BSE)",
+    exchange: "BSE",
+    currency: "INR",
+    sector: "Energy & Conglomerates",
+    industry: "Oil, Gas, Retail & Telecom",
+    type: "EQUITY",
+    basePrice: 1285.1,
+    dailyDrift: 0.00042,
+    volatility: 0.015,
+    marketCap: 17.39e12,
+    avgVolume: 820_000,
+    fundamentals: {
+      peRatio: 25.4,
+      forwardPe: 22.1,
+      eps: 50.6,
+      revenueGrowthPct: 8.9,
+      profitMarginPct: 8.6,
+      roePct: 9.8,
+      debtToEquity: 0.42,
+      dividendYieldPct: 0.39,
+      beta: 1.06,
+      freeCashFlowB: 420.0,
+      analystTargetPrice: 1460.0,
+      description:
+        "BSE-listed equity for Reliance Industries Ltd. spanning energy, petrochemicals, Jio digital services, and retail.",
+    },
+    headlines: [
+      {
+        title: "Reliance Industries BSE volume steady ahead of quarterly results",
+        publisher: "BSE India",
+      },
+    ],
+  },
+  "TCS.BO": {
+    symbol: "TCS.BO",
+    name: "Tata Consultancy Services Ltd. (BSE)",
+    exchange: "BSE",
+    currency: "INR",
+    sector: "Information Technology",
+    industry: "IT Services & Consulting",
+    type: "EQUITY",
+    basePrice: 4124.9,
+    dailyDrift: 0.00038,
+    volatility: 0.013,
+    marketCap: 14.92e12,
+    avgVolume: 240_000,
+    fundamentals: {
+      peRatio: 30.8,
+      forwardPe: 27.6,
+      eps: 133.9,
+      revenueGrowthPct: 6.4,
+      profitMarginPct: 19.3,
+      roePct: 51.4,
+      debtToEquity: 0.09,
+      dividendYieldPct: 1.42,
+      beta: 0.78,
+      freeCashFlowB: 485.0,
+      analystTargetPrice: 4480.0,
+      description:
+        "BSE-listed equity for Tata Consultancy Services Ltd.",
+    },
+    headlines: [
+      {
+        title: "TCS BSE institutional block activity tracks IT index momentum",
+        publisher: "BSE India",
+      },
+    ],
+  },
 };
 
 function hashSymbol(symbol: string): number {
@@ -657,24 +1091,41 @@ function createRng(seed: number): () => number {
   };
 }
 
+const LEGACY_SYMBOL_ALIASES: Record<string, string> = {
+  "TATAMOTORS.NS": "TMPV.NS",
+};
+
 export function getSeedProfile(rawSymbol: string): StockSeedProfile {
   const symbol = rawSymbol.trim().toUpperCase();
   if (CURATED_STOCKS[symbol]) {
     return CURATED_STOCKS[symbol];
   }
+  const aliasTarget = LEGACY_SYMBOL_ALIASES[symbol];
+  if (aliasTarget && CURATED_STOCKS[aliasTarget]) {
+    return {
+      ...CURATED_STOCKS[aliasTarget],
+      symbol,
+    };
+  }
+  const isNse = symbol.endsWith(".NS");
+  const isBse = symbol.endsWith(".BO");
+  const isIndian = isNse || isBse;
   const h = hashSymbol(symbol);
-  const basePrice = 35 + (h % 340) + ((h >> 8) % 99) / 100;
+  const basePrice = isIndian
+    ? 280 + (h % 2600) + ((h >> 8) % 99) / 100
+    : 35 + (h % 340) + ((h >> 8) % 99) / 100;
   return {
     symbol,
-    name: `${symbol} Holdings Corp.`,
-    exchange: "NASDAQ",
-    sector: "Technology",
+    name: `${symbol.replace(/\.(NS|BO)$/i, "")} ${isIndian ? "India Ltd." : "Holdings Corp."}`,
+    exchange: isNse ? "NSE" : isBse ? "BSE" : "NASDAQ",
+    currency: isIndian ? "INR" : "USD",
+    sector: isIndian ? "Indian Equities" : "Technology",
     industry: "Equity Analytics",
     type: "EQUITY",
     basePrice: Math.round(basePrice * 100) / 100,
     dailyDrift: 0.0003,
     volatility: 0.02,
-    marketCap: (12 + (h % 180)) * 1e9,
+    marketCap: isIndian ? (85 + (h % 900)) * 1e9 : (12 + (h % 180)) * 1e9,
     avgVolume: 4_500_000 + (h % 15_000_000),
     fundamentals: {
       peRatio: 22.5,
@@ -797,7 +1248,11 @@ export function buildSimulatedQuote(
     symbol: profile.symbol,
     name: profile.name,
     exchange: profile.exchange,
-    currency: "USD",
+    currency:
+      profile.currency ??
+      (profile.symbol.endsWith(".NS") || profile.symbol.endsWith(".BO")
+        ? "INR"
+        : "USD"),
     sector: profile.sector,
     industry: profile.industry,
     price,
@@ -848,16 +1303,20 @@ export function searchCuratedStocks(query: string): SearchResultItem[] {
     (item) =>
       item.symbol.toLowerCase().includes(q) ||
       item.name.toLowerCase().includes(q) ||
+      item.exchange.toLowerCase().includes(q) ||
       item.sector.toLowerCase().includes(q)
   );
 
-  if (matches.length === 0 && /^[a-z]{1,6}$/.test(q)) {
+  if (matches.length === 0 && /^[a-z0-9][a-z0-9&-]{0,14}(\.(ns|bo))?$/i.test(q)) {
+    const upper = q.toUpperCase();
+    const isNse = upper.endsWith(".NS");
+    const isBse = upper.endsWith(".BO");
     return [
       {
-        symbol: q.toUpperCase(),
-        name: `${q.toUpperCase()} Equity Lookup`,
-        exchange: "US",
-        sector: "Equity",
+        symbol: upper,
+        name: `${upper.replace(/\.(NS|BO)$/i, "")} Equity Lookup`,
+        exchange: isNse ? "NSE" : isBse ? "BSE" : "US",
+        sector: isNse || isBse ? "Indian Equities" : "Equity",
         type: "EQUITY",
       },
     ];

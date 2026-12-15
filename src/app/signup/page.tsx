@@ -18,7 +18,7 @@ import { useStockMind } from "@/context/StockMindContext";
 
 export default function SignUpPage() {
   const router = useRouter();
-  const { refreshWorkspace, adminEmail } = useStockMind();
+  const { refreshWorkspace } = useStockMind();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -145,7 +145,7 @@ export default function SignUpPage() {
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder={adminEmail}
+                  placeholder="name@example.com"
                   className="w-full pl-10 pr-3.5 py-2.5 rounded-lg bg-[#121821] border border-[#273244] font-body text-[16px] text-[#F1F5F9] placeholder:text-[#94A3B8]/60 focus:outline-none focus:border-[#D97706] focus:ring-1 focus:ring-[#D97706]"
                 />
               </div>

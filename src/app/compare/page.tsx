@@ -17,8 +17,15 @@ function CompareContent() {
   const primaryTicker =
     searchParams.get("ticker")?.trim().toUpperCase() || selectedTicker || "MSFT";
 
+  const isIndianPrimary =
+    primaryTicker.endsWith(".NS") || primaryTicker.endsWith(".BO");
   const defaultPeers = Array.from(
-    new Set([primaryTicker, "AAPL", "GOOGL", "COST"])
+    new Set([
+      primaryTicker,
+      ...(isIndianPrimary
+        ? ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS"]
+        : ["AAPL", "GOOGL", "COST"]),
+    ])
   ).slice(0, 3);
 
   const [symbols, setSymbols] = useState<string[]>(defaultPeers);
@@ -58,7 +65,7 @@ function CompareContent() {
 
   const handleAddPeer = (e: React.FormEvent) => {
     e.preventDefault();
-    const sym = peerInput.trim().toUpperCase().replace(/[^A-Z0-9.-]/g, "");
+    const sym = peerInput.trim().toUpperCase().replace(/[^A-Z0-9.&-]/g, "");
     if (!sym || symbols.includes(sym) || symbols.length >= 4) return;
     setSymbols((prev) => [...prev, sym]);
     setPeerInput("");

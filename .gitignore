@@ -29,3 +29,12 @@ next-env.d.ts
 /.venv/
 /graphify-out/
 /.data/
+/.vercel/
+
+# AI workspace / tool artifacts (keep repo clean)
+/.agents/
+/.gravitas/
+/.planning/
+/.graphifyignore
+/skills-lock.json
+/docs/stitch/

@@ -1,8 +1,9 @@
 {
-  "name": "stock-mind",
+  "name": "lucid-trade-ai",
   "version": "0.1.0",
   "private": true,
-  "description": "Stock Mind — AI-assisted stock analysis, technical indicators, sentiment, and research portfolio tracker (no real-money trading).",
+  "license": "MIT",
+  "description": "Lucid Trade AI — Multi-agent equity research terminal for US and Indian (NSE/BSE) markets (educational research only, no real-money trading).",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -16,7 +17,7 @@
     "@types/pg": "^8.23.1",
     "ioredis": "^6.1.1",
     "lucide-react": "^0.511.0",
-    "next": "^15.3.3",
+    "next": "^16.5.1",
     "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
@@ -28,7 +29,7 @@
     "@types/react-dom": "^19.1.5",
     "@vitejs/plugin-react": "^4.5.1",
     "eslint": "^9.28.0",
-    "eslint-config-next": "^15.3.3",
+    "eslint-config-next": "^16.5.1",
     "tailwindcss": "^4.1.8",
     "typescript": "^5.8.3",
     "vitest": "^3.2.3"

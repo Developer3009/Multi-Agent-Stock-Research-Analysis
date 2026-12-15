@@ -3,7 +3,7 @@ import { createApiErrorResponse } from "@/lib/api-error";
 
 /**
  * Verifies same-origin browser requests on state-changing routes (CSRF mitigation).
- * Allows non-browser Bearer clients or requests omitting Origin/Referer headers.
+ * Allows non-browser Bearer-authenticated API clients while rejecting missing or cross-site Origin/Referer headers.
  */
 export function verifySameOrigin(request: NextRequest): NextResponse | null {
   const method = request.method.toUpperCase();
@@ -58,6 +58,7 @@ export function verifySameOrigin(request: NextRequest): NextResponse | null {
           message: "Cross-origin Referer is not permitted.",
         });
       }
+      return null;
     } catch {
       return createApiErrorResponse({
         status: 403,
@@ -67,5 +68,9 @@ export function verifySameOrigin(request: NextRequest): NextResponse | null {
     }
   }
 
-  return null;
+  return createApiErrorResponse({
+    status: 403,
+    code: "csrf_origin_mismatch",
+    message: "Origin or Referer header is required for state-changing requests.",
+  });
 }

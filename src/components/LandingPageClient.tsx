@@ -743,8 +743,8 @@ export function LandingPageClient({ sampleDossiers }: LandingPageClientProps) {
       <footer className="border-t border-[#273244] bg-[#171F2B]">
         <div className="w-full px-4 sm:px-8 lg:px-10 py-8 flex flex-wrap items-center justify-between gap-4">
           <p className="font-body text-[14px] text-[#94A3B8]">
-            © 2026 Lucid Trade AI. Independent historical stock research for
-            individual investors.
+            © 2026 Lucid Trade AI. Educational research &amp; market analytics only
+            — not financial or investment advice. No real-money trading.
           </p>
           <div className="flex flex-wrap items-center gap-6">
             <Link

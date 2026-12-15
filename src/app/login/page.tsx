@@ -256,7 +256,7 @@ function SignInContent() {
             onClick={handleDemoSignIn}
             className="w-full cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#171F2B] text-[#94A3B8] border border-[#273244] font-body text-[13px] font-bold hover:bg-[#1F2937] disabled:opacity-60"
           >
-            Continue in local demo workspace (demo@lucidtrade.local)
+            Continue in isolated demo workspace (temporary guest session)
           </button>
 
           <p className="font-body text-[14px] text-[#94A3B8] text-center pt-2 border-t border-[#273244]">

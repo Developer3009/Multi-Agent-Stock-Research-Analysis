@@ -78,7 +78,8 @@ export async function POST(request: NextRequest) {
       "Too many signup attempts. Please wait a few minutes before retrying."
     );
   }
-  if (email === getAdminEmail().trim().toLowerCase()) {
+  const adminEmail = getAdminEmail();
+  if (adminEmail && email === adminEmail) {
     await recordSecurityAudit({
       request,
       action: "AUTH_SIGNUP",

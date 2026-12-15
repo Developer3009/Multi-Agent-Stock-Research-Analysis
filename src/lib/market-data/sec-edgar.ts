@@ -56,9 +56,9 @@ export function padCik(cik: string | number): string {
 }
 
 function secHeaders(): HeadersInit {
-  const contact = getAdminEmail() || "support@stockmind.local";
+  const contact = getAdminEmail() || "research@lucidtrade.local";
   return {
-    "User-Agent": `StockMindResearch/1.0 (${contact})`,
+    "User-Agent": `LucidTradeAI/1.0 (${contact})`,
     Accept: "application/json",
   };
 }

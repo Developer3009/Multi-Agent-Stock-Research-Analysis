@@ -15,6 +15,7 @@ export interface StructuredLlmResult<T> {
 }
 
 export function isHermesCliEnabled(): boolean {
+  if (process.env.VERCEL === "1") return false;
   if (process.env.HERMES_CLI_ENABLED?.trim() !== "true") return false;
   const bin = resolveHermesBinary();
   return Boolean(bin && fs.existsSync(bin));
@@ -28,7 +29,7 @@ export function isNvidiaNimEnabled(): boolean {
 }
 
 export function resolveHermesBinary(): string {
-  return process.env.HERMES_CLI_PATH?.trim() || "/snap/bin/hermes-agent";
+  return process.env.HERMES_CLI_PATH?.trim() || "";
 }
 
 export function extractJsonObject<T>(rawText: string): T | null {
@@ -103,7 +104,7 @@ async function callHermesCli<T>(params: {
       return null;
     }
 
-    await incrementProviderQuota("nvidia_nim").catch(() => 0);
+    await incrementProviderQuota("hermes_cli").catch(() => 0);
     return {
       data: parsed,
       engine: "hermes-agent",
@@ -194,7 +195,7 @@ async function callNvidiaNimHttp<T>(params: {
       return null;
     }
 
-    await incrementProviderQuota("nvidia_nim").catch(() => 0);
+    await incrementProviderQuota("hermes_cli").catch(() => 0);
     return {
       data: parsed,
       engine: "nvidia-nim",

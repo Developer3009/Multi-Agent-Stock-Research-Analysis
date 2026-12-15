@@ -12,6 +12,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
 
+  if (user.role !== "admin") {
+    await recordSecurityAudit({
+      request,
+      userId: user.id,
+      action: "CACHE_CLEARED",
+      status: "BLOCKED",
+      details: { reason: "admin_role_required" },
+    });
+    return NextResponse.json(
+      { error: "Administrator privileges required to clear shared market cache." },
+      { status: 403 }
+    );
+  }
+
   const clearedCount = await clearMarketCache();
   await recordSecurityAudit({
     request,

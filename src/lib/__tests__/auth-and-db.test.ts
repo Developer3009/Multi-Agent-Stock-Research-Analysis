@@ -78,35 +78,35 @@ describe("Auth helpers and SQLite persistence", () => {
     expect(await getUserProviderMode(emailUser.id)).toBe("auto");
 
     const oauthFirst = await upsertOAuthUser({
-      email: "divyeshlaptopa15@gmail.com",
-      name: "Divyesh",
+      email: "oauth.researcher@example.com",
+      name: "Ada Lovelace",
       provider: "google",
       avatarUrl: "https://example.com/avatar1.png",
     });
     expect(oauthFirst.provider).toBe("google");
 
     const oauthRepeat = await upsertOAuthUser({
-      email: "DIVYESHLAPTOPA15@GMAIL.COM",
-      name: "Divyesh Updated",
+      email: "OAUTH.RESEARCHER@EXAMPLE.COM",
+      name: "Ada Updated",
       provider: "google",
       avatarUrl: null,
     });
     expect(oauthRepeat.id).toBe(oauthFirst.id);
-    expect(oauthRepeat.name).toBe("Divyesh Updated");
+    expect(oauthRepeat.name).toBe("Ada Updated");
     expect(oauthRepeat.custom_name_set).toBe(0);
     expect(oauthRepeat.avatar_url).toBe("https://example.com/avatar1.png");
 
-    const renamed = await updateUserName(oauthRepeat.id, "Divyesh Custom");
-    expect(renamed?.name).toBe("Divyesh Custom");
+    const renamed = await updateUserName(oauthRepeat.id, "Ada Custom");
+    expect(renamed?.name).toBe("Ada Custom");
     expect(renamed?.custom_name_set).toBe(1);
 
     const oauthAfterCustom = await upsertOAuthUser({
-      email: "divyeshlaptopa15@gmail.com",
+      email: "oauth.researcher@example.com",
       name: "Google Default Name",
       provider: "google",
       avatarUrl: null,
     });
-    expect(oauthAfterCustom.name).toBe("Divyesh Custom");
+    expect(oauthAfterCustom.name).toBe("Ada Custom");
     expect(oauthAfterCustom.custom_name_set).toBe(1);
   });
 

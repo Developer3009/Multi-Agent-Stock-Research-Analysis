@@ -88,6 +88,11 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
     const rejected = verifySameOrigin(evilReq);
     expect(rejected?.status).toBe(403);
 
+    const missingOriginReq = new NextRequest("http://localhost:3000/api/auth/login", {
+      method: "POST",
+    });
+    expect(verifySameOrigin(missingOriginReq)?.status).toBe(403);
+
     const bearerCrossOrigin = new NextRequest("http://localhost:3000/api/v1/research", {
       method: "POST",
       headers: {
@@ -99,11 +104,11 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
   });
 
   it("enforces verified RBAC roles, blocks unverified admin signup promotion, and persists audit logs", async () => {
-    process.env.APP_ADMIN_EMAIL = "divyeshlaptopa15@gmail.com";
+    process.env.APP_ADMIN_EMAIL = "admin@example.com";
 
     // Unverified password signup MUST stay standard 'user' even for admin email
     const unverifiedEmailUser = await createEmailUser({
-      email: "divyeshlaptopa15@gmail.com",
+      email: "admin@example.com",
       name: "Unverified Candidate",
       passwordHash: hashPassword("AdminPass123!"),
     });
@@ -111,7 +116,7 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
 
     // Demo login NEVER grants admin
     const demoUser = await upsertOAuthUser({
-      email: "demo@lucidtrade.local",
+      email: "demo-123456@demo.lucidtrade.local",
       name: "Demo Researcher",
       provider: "demo",
     });
@@ -119,7 +124,7 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
 
     // Unverified Google profile stays 'user'
     const unverifiedOAuth = await upsertOAuthUser({
-      email: "divyeshlaptopa15@gmail.com",
+      email: "admin@example.com",
       name: "OAuth Candidate",
       provider: "google",
       verifiedEmail: false,
@@ -133,7 +138,7 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
     );
 
     const verifiedAdmin = await upsertOAuthUser({
-      email: "divyeshlaptopa15@gmail.com",
+      email: "admin@example.com",
       name: "Verified Admin",
       provider: "google",
       verifiedEmail: true,
@@ -177,7 +182,7 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
   it("keeps pre-upgrade password accounts as non-admin on SQLite migration", async () => {
     resetDbForTests();
     fs.rmSync(testDbPath, { force: true });
-    process.env.APP_ADMIN_EMAIL = "divyeshlaptopa15@gmail.com";
+    process.env.APP_ADMIN_EMAIL = "legacy.admin@example.com";
 
     // Create a legacy pre-role users table
     const legacy = new DatabaseSync(testDbPath);
@@ -194,12 +199,12 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
         last_login_at TEXT NOT NULL
       );
       INSERT INTO users (id, email, name, password_hash, provider, created_at, last_login_at)
-      VALUES ('legacy-1', 'divyeshlaptopa15@gmail.com', 'Legacy User', 'salt:hash', 'email', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+      VALUES ('legacy-1', 'legacy.admin@example.com', 'Legacy User', 'salt:hash', 'email', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
     `);
     legacy.close();
 
     getDb();
-    const migrated = await findUserByEmail("divyeshlaptopa15@gmail.com");
+    const migrated = await findUserByEmail("legacy.admin@example.com");
     expect(isAdminUser(migrated)).toBe(false);
   });
 
@@ -321,6 +326,8 @@ describe("Security, rate limiter, audit logs, RBAC, and SSE progress callbacks",
 
   it("validates ticker symbols and email addresses cleanly", () => {
     expect(normalizeTickerSymbol(" msft ")).toBe("MSFT");
+    expect(normalizeTickerSymbol("TCS.NS")).toBe("TCS.NS");
+    expect(normalizeTickerSymbol("M&M.NS")).toBe("M&M.NS");
     expect(normalizeTickerSymbol("bad ticker!")).toBeNull();
     expect(validateEmailAddress(" User@Example.COM ")).toBe("user@example.com");
     expect(validateEmailAddress("invalid-email")).toBeNull();

@@ -2,19 +2,23 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Bookmark,
   BookmarkCheck,
   Copy,
   Download,
   GitCompare,
+  PanelRightClose,
+  PanelRightOpen,
   Printer,
   RefreshCw,
+  Search,
 } from "lucide-react";
 import { WorkspaceShell } from "@/components/AppShell";
 import {
   AboutAndPeersCard,
+  type DockTab,
   EventsAndSourcesCard,
   FactorScorecardCard,
   FundamentalsGridCard,
@@ -22,15 +26,45 @@ import {
   MlForecastCard,
   PerformanceRangeCard,
   QuantConsensusCard,
+  TerminalQuickInspectorCard,
+  TraderPredictionToolkitCard,
 } from "@/components/GrowwStockPanels";
 import { useStockMind } from "@/context/StockMindContext";
 import { formatCurrency } from "@/lib/format";
 import { buildReportMarkdown } from "@/lib/markdown-report";
-import type { StageRunRecord, StockDetailPayload, Timeframe } from "@/types/stock";
+import type {
+  SearchResultItem,
+  StageRunRecord,
+  StockDetailPayload,
+  Timeframe,
+} from "@/types/stock";
+
+function buildDefaultTradePlan(payload: StockDetailPayload): {
+  symbol: string;
+  entry: number;
+  stopLoss: number;
+  target: number;
+} {
+  const h30 = payload.mlForecast?.horizons.find((h) => h.horizonDays === 30);
+  const h30Base =
+    h30 && h30.confidence !== "insufficient"
+      ? h30.basePrice
+      : payload.technicalSummary.resistanceLevel;
+  return {
+    symbol: payload.quote.symbol,
+    entry: Number(payload.quote.price.toFixed(2)),
+    stopLoss: Number(
+      Math.max(0.01, payload.technicalSummary.supportLevel).toFixed(2)
+    ),
+    target: Number(h30Base.toFixed(2)),
+  };
+}
 
 function ReportContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const {
+    watchlist,
     isWatchlisted,
     addToWatchlist,
     removeFromWatchlist,
@@ -43,12 +77,90 @@ function ReportContent() {
     searchParams.get("ticker")?.trim().toUpperCase() || selectedTicker || "MSFT";
   const jobId = searchParams.get("jobId")?.trim() || null;
 
+  const [marketFilter, setMarketFilter] = useState<"all" | "india" | "us" | "saved">("all");
+  const [quickQuery, setQuickQuery] = useState("");
+  const [quickSearch, setQuickSearch] = useState<{
+    key: string;
+    results: SearchResultItem[];
+  }>({ key: "", results: [] });
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [dockVisible, setDockVisible] = useState(true);
+  const [dockTab, setDockTab] = useState<DockTab>("signals");
+  const [tradePlan, setTradePlan] = useState<{
+    symbol: string;
+    entry: number;
+    stopLoss: number;
+    target: number;
+  } | undefined>(undefined);
+
+  const indiaTickers = [
+    "RELIANCE.NS",
+    "TCS.NS",
+    "HDFCBANK.NS",
+    "INFY.NS",
+    "ICICIBANK.NS",
+    "SBIN.NS",
+    "TMPV.NS",
+    "RELIANCE.BO",
+    "TCS.BO",
+  ];
+  const usTickers = ["AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "META"];
+  const savedTickers = watchlist.map((w) => w.symbol);
+
+  const terminalTickers = Array.from(
+    new Set(
+      marketFilter === "india"
+        ? [...(ticker.endsWith(".NS") || ticker.endsWith(".BO") ? [ticker] : []), ...indiaTickers]
+        : marketFilter === "us"
+          ? [...(!ticker.endsWith(".NS") && !ticker.endsWith(".BO") ? [ticker] : []), ...usTickers]
+          : marketFilter === "saved"
+            ? savedTickers.length > 0
+              ? savedTickers
+              : [ticker]
+            : [ticker, ...indiaTickers.slice(0, 6), ...usTickers.slice(0, 4)]
+    )
+  ).slice(0, 12);
+
   const [data, setData] = useState<StockDetailPayload | null>(null);
   const [stageRuns, setStageRuns] = useState<StageRunRecord[]>([]);
   const [timeframe, setTimeframe] = useState<Timeframe>("1Y");
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  const currentQuickKey = `${providerMode}:${quickQuery.trim()}`;
+  const quickResults =
+    quickSearch.key === currentQuickKey ? quickSearch.results : [];
+
+  useEffect(() => {
+    const q = quickQuery.trim();
+    const requestKey = `${providerMode}:${q}`;
+    setQuickSearch({ key: "", results: [] });
+    if (!q) {
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    const timer = setTimeout(() => {
+      fetch(`/api/v1/search?q=${encodeURIComponent(q)}&mode=${providerMode}`, {
+        signal: controller.signal,
+      })
+        .then((r) => (r.ok ? r.json() : { results: [] }))
+        .then((json: { results?: SearchResultItem[] }) => {
+          if (!active) return;
+          setQuickSearch({ key: requestKey, results: json.results ?? [] });
+        })
+        .catch(() => {
+          if (!active) return;
+          setQuickSearch({ key: requestKey, results: [] });
+        });
+    }, 180);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [quickQuery, providerMode]);
 
   const loadReport = useCallback(
     async (sym: string, forceRefresh = false, nextTf?: Timeframe) => {
@@ -68,6 +180,7 @@ function ReportContent() {
             };
             if (savedJson.report) {
               setData(savedJson.report);
+              setTradePlan(buildDefaultTradePlan(savedJson.report));
               setStageRuns(savedJson.stageRuns ?? []);
               if (savedJson.job?.timeframe) {
                 setTimeframe(savedJson.job.timeframe);
@@ -86,6 +199,7 @@ function ReportContent() {
         }
         const payload = (await res.json()) as StockDetailPayload;
         setData(payload);
+        setTradePlan(buildDefaultTradePlan(payload));
         if (forceRefresh || nextTf) {
           setStageRuns([]);
         }
@@ -183,6 +297,24 @@ function ReportContent() {
         </div>
       ) : data ? (
         <>
+          {(data.source === "simulated" || data.dataQuality?.staleData) && (
+            <div
+              role="status"
+              className="p-4 rounded-xl bg-[#451A03]/70 border border-[#F59E0B]/50 text-[#FDE68A] flex flex-wrap items-center justify-between gap-2 font-body text-[13px]"
+            >
+              <span>
+                <strong className="font-bold text-[#FBBF24]">
+                  SIMULATED / FALLBACK DATA NOTICE:
+                </strong>{" "}
+                Live exchange feeds were unavailable or Simulated mode is active.
+                Prices, OHLCV bars, and agent memos are synthetic estimates — verify
+                live NSE/BSE or US quotes independently.
+              </span>
+              <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#0B0F14] text-[#FBBF24]">
+                EDUCATIONAL · NOT INVESTMENT ADVICE
+              </span>
+            </div>
+          )}
           {/* Report Header & Action Bar */}
           <div className="flex flex-wrap items-start justify-between gap-6 pb-6 border-b border-[#273244]">
             <div className="flex flex-col gap-2">
@@ -191,11 +323,13 @@ function ReportContent() {
                   {data.quote.symbol}
                 </span>
                 <span className="font-mono text-[12px] text-[#22D3EE]">
-                  {data.quote.exchange} · CIK{" "}
-                  {data.fundamentals.cik ?? "EDGAR-MAPPED"}
+                  {data.quote.exchange} ·{" "}
+                  {data.quote.currency === "INR"
+                    ? "INDIA INR (₹)"
+                    : `CIK ${data.fundamentals.cik ?? "EDGAR-MAPPED"}`}
                 </span>
                 <span className="font-mono text-[12px] px-2.5 py-0.5 rounded-full bg-[#171F2B] border border-[#273244] text-[#94A3B8]">
-                  Price {formatCurrency(data.quote.price)} ({data.source})
+                  Price {formatCurrency(data.quote.price, data.quote.currency)} ({data.source})
                 </span>
               </div>
               <h1 className="font-headline text-[28px] md:text-[34px] leading-[42px] text-[#F1F5F9]">
@@ -272,15 +406,184 @@ function ReportContent() {
             </div>
           </div>
 
-          {/* Groww-Style Interactive Chart & Performance Sliders */}
-          <InteractivePriceChart
-            data={data}
-            timeframe={timeframe}
-            onTimeframeChange={handleTimeframeChange}
-            loading={loading}
-          />
+          {/* Fixed Sticky Terminal Bar (Market Switcher + Quick Ticker Search + Dock Control) */}
+          <div className="no-print sticky top-[64px] z-20 -mx-4 sm:-mx-8 lg:-mx-10 px-4 sm:px-8 lg:px-10 py-2.5 bg-[#0B0F14]/95 backdrop-blur border-y border-[#273244] flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div
+                role="group"
+                aria-label="Market segment filter"
+                className="inline-flex items-center p-0.5 rounded-full bg-[#121821] border border-[#273244] shrink-0"
+              >
+                {(
+                  [
+                    ["all", "All"],
+                    ["india", "NSE/BSE ₹"],
+                    ["us", "US $"],
+                    ["saved", "Watchlist"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setMarketFilter(key)}
+                    className={`cursor-pointer px-2.5 py-1 rounded-full font-mono text-[11px] font-bold transition-colors ${
+                      marketFilter === key
+                        ? "bg-[#B45309] text-white"
+                        : "text-[#94A3B8] hover:text-[#F1F5F9]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-          <PerformanceRangeCard data={data} />
+              <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {terminalTickers.map((sym) => {
+                  const active = sym === data.quote.symbol;
+                  return (
+                    <Link
+                      key={sym}
+                      href={`/report?ticker=${encodeURIComponent(sym)}`}
+                      className={`shrink-0 px-2.5 py-1 rounded-full font-mono text-[11.5px] font-bold border transition-colors ${
+                        active
+                          ? "bg-[#B45309] border-[#D97706] text-white"
+                          : "bg-[#121821] border-[#273244] text-[#94A3B8] hover:text-[#F1F5F9]"
+                      }`}
+                    >
+                      {sym}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={quickQuery}
+                  onFocus={() => setQuickOpen(true)}
+                  onChange={(e) => {
+                    setQuickQuery(e.target.value);
+                    setQuickOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && quickQuery.trim()) {
+                      const matchingResults =
+                        quickSearch.key === currentQuickKey
+                          ? quickSearch.results
+                          : [];
+                      const targetSym =
+                        matchingResults[0]?.symbol ?? quickQuery.trim().toUpperCase();
+                      setQuickOpen(false);
+                      setQuickQuery("");
+                      router.push(`/report?ticker=${encodeURIComponent(targetSym)}`);
+                    }
+                  }}
+                  placeholder="Jump NSE/BSE/US…"
+                  aria-label="Quick switch ticker"
+                  className="w-40 sm:w-48 pl-8 pr-3 py-1 rounded-full bg-[#121821] border border-[#273244] font-mono text-[11.5px] text-[#F1F5F9] placeholder:text-[#64748B] focus:outline-none focus:border-[#D97706]"
+                />
+                {quickOpen && quickResults.length > 0 && (
+                  <div className="absolute right-0 top-9 z-40 w-72 max-h-60 overflow-y-auto rounded-xl border border-[#273244] bg-[#121821] p-1 shadow-xl">
+                    {quickResults.map((item) => (
+                      <button
+                        key={item.symbol}
+                        type="button"
+                        onClick={() => {
+                          setQuickOpen(false);
+                          setQuickQuery("");
+                          router.push(`/report?ticker=${encodeURIComponent(item.symbol)}`);
+                        }}
+                        className="w-full cursor-pointer flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[#171F2B]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono text-[12px] font-bold text-[#F59E0B]">
+                            {item.symbol}
+                          </div>
+                          <div className="font-body text-[11px] text-[#94A3B8] truncate">
+                            {item.name}
+                          </div>
+                        </div>
+                        <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0B0F14] text-[#22D3EE] shrink-0">
+                          {item.exchange}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDockVisible((v) => !v)}
+                title={dockVisible ? "Collapse right inspector dock" : "Open right inspector dock"}
+                className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-mono text-[11.5px] font-bold transition-colors ${
+                  dockVisible
+                    ? "bg-[#171F2B] border-[#22D3EE]/50 text-[#22D3EE]"
+                    : "bg-[#121821] border-[#273244] text-[#94A3B8] hover:text-[#F1F5F9]"
+                }`}
+              >
+                {dockVisible ? (
+                  <PanelRightClose className="w-3.5 h-3.5" />
+                ) : (
+                  <PanelRightOpen className="w-3.5 h-3.5" />
+                )}
+                <span className="hidden sm:inline">{dockVisible ? "Dock" : "Show Dock"}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Groww + Angel One + Upstox Split-Pane Terminal */}
+          <div
+            className={`grid grid-cols-1 gap-6 items-start ${
+              dockVisible
+                ? "lg:grid-cols-[minmax(0,1fr)_345px] xl:grid-cols-[minmax(0,1fr)_380px]"
+                : ""
+            }`}
+          >
+            <div className="flex flex-col gap-6 min-w-0">
+              <InteractivePriceChart
+                data={data}
+                timeframe={timeframe}
+                onTimeframeChange={handleTimeframeChange}
+                loading={loading}
+              />
+              <PerformanceRangeCard data={data} />
+              <TraderPredictionToolkitCard
+                data={data}
+                onApplyTradeLevel={(kind, price) => {
+                  setDockVisible(true);
+                  setDockTab("calculator");
+                  setTradePlan((prev) => {
+                    const basePlan =
+                      prev && prev.symbol === data.quote.symbol
+                        ? prev
+                        : buildDefaultTradePlan(data);
+                    return {
+                      symbol: data.quote.symbol,
+                      entry: basePlan.entry,
+                      stopLoss: kind === "sl" ? price : basePlan.stopLoss,
+                      target: kind === "target" ? price : basePlan.target,
+                    };
+                  });
+                }}
+              />
+            </div>
+
+            {dockVisible && (
+              <TerminalQuickInspectorCard
+                data={data}
+                saved={saved}
+                onToggleSave={toggleSave}
+                activeTab={dockTab}
+                onTabChange={setDockTab}
+                tradePlan={tradePlan}
+                onTradePlanChange={setTradePlan}
+              />
+            )}
+          </div>
 
           {/* Executive Overview & Data Quality */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -340,18 +643,20 @@ function ReportContent() {
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="font-body text-[14px] text-[#94A3B8]">
-                    SEC XBRL Facts
+                    {data.quote.currency === "INR" ? "Exchange Coverage" : "SEC XBRL Facts"}
                   </span>
                   <span
                     className={`font-mono text-[12px] ${
-                      data.dataQuality?.secFactsAvailable
+                      data.quote.currency === "INR" || data.dataQuality?.secFactsAvailable
                         ? "text-[#34D399]"
                         : "text-[#F59E0B]"
                     }`}
                   >
-                    {data.dataQuality?.secFactsAvailable
-                      ? `LIVE CIK ${data.fundamentals.cik ?? ""}`
-                      : data.fundamentals.historicalPeriod ?? "FALLBACK"}
+                    {data.quote.currency === "INR"
+                      ? `${data.quote.exchange} · INR VERIFIED`
+                      : data.dataQuality?.secFactsAvailable
+                        ? `LIVE CIK ${data.fundamentals.cik ?? ""}`
+                        : data.fundamentals.historicalPeriod ?? "FALLBACK"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">

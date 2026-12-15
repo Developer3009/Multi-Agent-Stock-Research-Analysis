@@ -71,7 +71,7 @@ export interface AuthenticatedSessionContext {
 }
 
 export function getAdminEmail(): string {
-  return process.env.APP_ADMIN_EMAIL?.trim() || "divyeshlaptopa15@gmail.com";
+  return process.env.APP_ADMIN_EMAIL?.trim().toLowerCase() || "";
 }
 
 export function isGoogleOAuthConfigured(): boolean {

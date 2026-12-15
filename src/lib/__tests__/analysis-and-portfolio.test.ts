@@ -5,9 +5,19 @@ import {
   scoreFundamentals,
   summarizeSentiment,
 } from "@/lib/analysis";
+import {
+  computeBarVolumeRatio,
+  detectTraderPatterns,
+} from "@/components/GrowwStockPanels";
+import {
+  formatCurrency,
+  formatMarketCap,
+  formatSignedCurrency,
+  normalizeCurrencyCode,
+} from "@/lib/format";
 import { getStockAnalysisPayload, searchStocks } from "@/lib/market-data/provider";
 import { computePortfolioMetrics } from "@/lib/portfolio";
-import type { PortfolioHolding } from "@/types/stock";
+import type { PortfolioHolding, StockDetailPayload } from "@/types/stock";
 
 describe("analysis, sentiment, market-data fallback & portfolio", () => {
   it("scores positive, negative, and neutral headlines", () => {
@@ -124,5 +134,80 @@ describe("analysis, sentiment, market-data fallback & portfolio", () => {
 
     const msft = await getStockAnalysisPayload("MSFT", "1Y", "simulated");
     expect(msft.fundamentals.cik).toBe("0000789019");
+  });
+
+  it("supports NSE/BSE INR tickers including TMPV.NS, TATAMOTORS.NS alias, and M&M.NS ampersand", async () => {
+    const tcs = await getStockAnalysisPayload("TCS.NS", "3M", "simulated");
+    expect(tcs.quote.symbol).toBe("TCS.NS");
+    expect(tcs.quote.exchange).toBe("NSE");
+    expect(tcs.quote.currency).toBe("INR");
+    expect(tcs.analysis.summary).toContain("₹");
+
+    const tmpvSearch = await searchStocks("tmpv", "simulated");
+    expect(tmpvSearch.results.some((r) => r.symbol === "TMPV.NS")).toBe(true);
+
+    const tmpvPayload = await getStockAnalysisPayload("TMPV.NS", "3M", "simulated");
+    expect(tmpvPayload.quote.name).toContain("Passenger Vehicles");
+
+    const legacyAlias = await getStockAnalysisPayload("TATAMOTORS.NS", "3M", "simulated");
+    expect(legacyAlias.quote.symbol).toBe("TATAMOTORS.NS");
+    expect(legacyAlias.quote.currency).toBe("INR");
+
+    const mmSearch = await searchStocks("M&M.NS", "simulated");
+    expect(mmSearch.results[0]?.symbol).toBe("M&M.NS");
+    expect(mmSearch.results[0]?.exchange).toBe("NSE");
+
+    const mmPayload = await getStockAnalysisPayload("M&M.NS", "3M", "simulated");
+    expect(mmPayload.quote.symbol).toBe("M&M.NS");
+    expect(mmPayload.quote.currency).toBe("INR");
+  });
+
+  it("formats non-USD currencies distinctly and normalizes malformed currency values safely", () => {
+    expect(formatMarketCap(12.3e9, "CAD")).toContain("CA$");
+    expect(formatMarketCap(12.3e9, "CAD")).toContain("12.30B");
+    expect(formatSignedCurrency(15.5, "CAD")).toBe("+CA$15.50");
+    expect(formatMarketCap(17.39e12, "INR")).toBe("₹17.39 L Cr");
+    expect(normalizeCurrencyCode("   ", "RELIANCE.NS")).toBe("INR");
+    expect(normalizeCurrencyCode("INVALID", "AAPL")).toBe("USD");
+    expect(() => formatCurrency(100, "BAD_CURRENCY")).not.toThrow();
+  });
+
+  it("requires non-zero raw range for reversal patterns, scans EMA cross backward, and compares bar volumes on same interval", async () => {
+    const basePayload = await getStockAnalysisPayload("RELIANCE.NS", "3M", "simulated");
+    const flatCandle = {
+      time: "2026-12-14",
+      open: 1200,
+      high: 1200,
+      low: 1200,
+      close: 1200,
+      volume: 1000,
+    };
+    const mutated: StockDetailPayload = {
+      ...basePayload,
+      quote: {
+        ...basePayload.quote,
+        volume: 99_999_999,
+        avgVolume: 100,
+      },
+      bars: [
+        { ...flatCandle, time: "2026-12-10", volume: 1000 },
+        { ...flatCandle, time: "2026-12-11", volume: 1000 },
+        { ...flatCandle, time: "2026-12-12", volume: 1000 },
+        { ...flatCandle, time: "2026-12-13", volume: 1000 },
+        flatCandle,
+      ],
+      indicators: {
+        ...basePayload.indicators,
+        ema12: [10, 12, 9, 8, 7],
+        ema26: [11, 11, 10, 8, 9],
+      },
+    };
+
+    const patterns = detectTraderPatterns(mutated);
+    expect(patterns.some((p) => p.id === "hammer-wick" || p.id === "shooting-star" || p.id === "doji")).toBe(false);
+    expect(patterns.some((p) => p.id === "ema-bear-cross")).toBe(true);
+    expect(patterns.some((p) => p.id === "ema-bull-cross")).toBe(false);
+    expect(patterns.some((p) => p.id === "volume-surge")).toBe(false);
+    expect(computeBarVolumeRatio(mutated.bars)).toBeCloseTo(1, 2);
   });
 });

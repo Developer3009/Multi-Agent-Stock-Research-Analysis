@@ -17,7 +17,7 @@ export async function parseJsonBody<T>(
 export function normalizeTickerSymbol(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const cleaned = raw.trim().toUpperCase();
-  if (!/^[A-Z0-9.-]{1,10}$/.test(cleaned)) return null;
+  if (!/^[A-Z0-9][A-Z0-9.&-]{0,15}$/.test(cleaned)) return null;
   return cleaned;
 }
 

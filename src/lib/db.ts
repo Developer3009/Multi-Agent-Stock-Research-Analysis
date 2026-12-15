@@ -434,6 +434,14 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
 function getSqliteDb(): DatabaseSync {
   const targetPath = resolveSqlitePath();
   if (
+    !process.env.STOCKMIND_DB_PATH?.trim() &&
+    (process.env.VERCEL === "1" || process.env.NODE_ENV === "production")
+  ) {
+    throw new Error(
+      "DATABASE_URL must be configured in production (ephemeral SQLite fallback is disabled)."
+    );
+  }
+  if (
     globalForDb.__stockMindSqlite &&
     globalForDb.__stockMindSqlitePath === targetPath
   ) {
@@ -788,9 +796,8 @@ export async function seedStarterWorkspaceForUser(
 }
 
 function resolveUserRole(email: string): "user" | "admin" {
-  const adminEmail = (
-    process.env.APP_ADMIN_EMAIL?.trim() || "divyeshlaptopa15@gmail.com"
-  ).toLowerCase();
+  const adminEmail = process.env.APP_ADMIN_EMAIL?.trim().toLowerCase() || "";
+  if (!adminEmail) return "user";
   return email.trim().toLowerCase() === adminEmail ? "admin" : "user";
 }
 
@@ -1081,7 +1088,7 @@ export async function listSourceDocumentsForJob(
     [jobId]
   );
   return rows.map((r) => ({
-    id: r.id,
+    id: r.id.startsWith(`${jobId}:`) ? r.id.slice(jobId.length + 1) : r.id,
     provider: r.provider,
     sourceType: r.source_type,
     title: r.title,
@@ -1246,13 +1253,16 @@ export async function insertUserResearchJob(params: {
 
   if (params.sourceDocuments?.length) {
     for (const doc of params.sourceDocuments) {
+      const scopedDocId = doc.id.startsWith(`${params.job.id}:`)
+        ? doc.id
+        : `${params.job.id}:${doc.id}`;
       await execute(
         `INSERT INTO source_documents (
           id, job_id, provider, source_type, title, source_url, published_at, retrieved_at, content_hash, excerpt
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(job_id, source_url) DO NOTHING`,
+        ON CONFLICT DO NOTHING`,
         [
-          doc.id,
+          scopedDocId,
           params.job.id,
           doc.provider,
           doc.sourceType,

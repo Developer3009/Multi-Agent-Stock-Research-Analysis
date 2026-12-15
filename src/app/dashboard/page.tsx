@@ -42,6 +42,20 @@ interface PipelineStage {
   state: StageState;
 }
 
+function isExchangeQualifiedTicker(raw: string): boolean {
+  return /^[A-Z0-9][A-Z0-9&-]{0,14}\.(NS|BO|NSE|BSE|L|TO|AX|HK|DE|PA|SW|KS|KQ)$/.test(
+    raw
+  );
+}
+
+function isExactNonSyntheticMatch(
+  item: SearchResultItem,
+  rawQueryUpper: string
+): boolean {
+  if (item.symbol.toUpperCase() !== rawQueryUpper) return false;
+  return item.name !== `${item.symbol} Equity Lookup`;
+}
+
 function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -64,10 +78,15 @@ function DashboardContent() {
     searchParams.get("ticker")?.trim().toUpperCase() || selectedTicker || "MSFT";
 
   const [query, setQuery] = useState(initialTicker);
-  const [resolvedSymbol, setResolvedSymbol] = useState(initialTicker);
-  const [resolvedCompany, setResolvedCompany] = useState("Microsoft Corporation");
+  const [resolvedSymbol, setResolvedSymbol] = useState<string | null>(initialTicker);
+  const [resolvedCompany, setResolvedCompany] = useState(
+    initialTicker === "MSFT" ? "Microsoft Corporation" : `${initialTicker} Equity`
+  );
   const [resolvedCik, setResolvedCik] = useState("0000789019");
-  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [searchState, setSearchState] = useState<{
+    key: string;
+    results: SearchResultItem[];
+  }>({ key: "", results: [] });
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
   const [selectedWindow, setSelectedWindow] = useState<WindowChoice>(WINDOWS[1]);
@@ -118,7 +137,7 @@ function DashboardContent() {
     { label: "1. Resolving ticker", detail: "CIK 0000789019", state: "DONE" },
     { label: "2. Market data", detail: "260 EOD bars", state: "DONE" },
     { label: "3. SEC filings", detail: "10-K + 3× 10-Q", state: "DONE" },
-    { label: "4. 4-Agent run", detail: "4/4 completed", state: "DONE" },
+    { label: "4. 5-Agent run", detail: "5/5 completed", state: "DONE" },
     { label: "5. Citations", detail: "14 source IDs", state: "DONE" },
     { label: "6. Persisted", detail: "Ready", state: "SAVED" },
   ]);
@@ -134,6 +153,7 @@ function DashboardContent() {
 
   // Resolve initial metadata for resolvedSymbol
   useEffect(() => {
+    if (!resolvedSymbol) return;
     let cancelled = false;
     fetch(
       `/api/stocks/${encodeURIComponent(resolvedSymbol)}?timeframe=${selectedWindow.timeframe}&mode=${providerMode}`
@@ -152,21 +172,49 @@ function DashboardContent() {
     };
   }, [resolvedSymbol, selectedWindow.timeframe, providerMode]);
 
+  const currentSearchKey = `${providerMode}:${query.trim()}`;
+  const searchResults =
+    searchState.key === currentSearchKey ? searchState.results : [];
+
   // Debounced ticker search
   useEffect(() => {
+    const trimmed = query.trim();
+    const requestKey = `${providerMode}:${trimmed}`;
+    if (!trimmed) {
+      setSearchState({ key: requestKey, results: [] });
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(
-          `/api/v1/search?q=${encodeURIComponent(query)}&mode=${providerMode}`
+          `/api/v1/search?q=${encodeURIComponent(trimmed)}&mode=${providerMode}`,
+          { signal: controller.signal }
         );
-        if (!res.ok) return;
+        if (!res.ok || !active) return;
         const json = (await res.json()) as { results: SearchResultItem[] };
-        setSearchResults(json.results ?? []);
+        if (!active) return;
+        const results = json.results ?? [];
+        setSearchState({ key: requestKey, results });
+        const rawSym = trimmed.split("—")[0].trim().toUpperCase();
+        const exactMatch = results.find((item) =>
+          isExactNonSyntheticMatch(item, rawSym)
+        );
+        if (exactMatch) {
+          setResolvedSymbol(exactMatch.symbol);
+          setResolvedCompany(exactMatch.name);
+        }
       } catch {
-        // ignore search errors
+        // ignore aborted or failed search errors
       }
     }, 150);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query, providerMode]);
 
   const handleSelectCandidate = (item: SearchResultItem) => {
@@ -174,6 +222,7 @@ function DashboardContent() {
     setResolvedCompany(item.name);
     setQuery(`${item.symbol} — ${item.name}`);
     setSelectedTicker(item.symbol);
+    setErrorMsg(null);
     setDropdownOpen(false);
   };
 
@@ -186,8 +235,47 @@ function DashboardContent() {
   };
 
   const handleRunResearch = async () => {
-    const targetSymbol =
-      resolvedSymbol || query.split("—")[0].trim().toUpperCase() || "MSFT";
+    const rawSym = query.split("—")[0].trim().toUpperCase();
+    let targetSymbol = resolvedSymbol;
+
+    if (!targetSymbol) {
+      if (isExchangeQualifiedTicker(rawSym)) {
+        targetSymbol = rawSym;
+        setResolvedSymbol(rawSym);
+      } else if (rawSym) {
+        let candidates = searchResults;
+        if (searchState.key !== currentSearchKey) {
+          try {
+            const res = await fetch(
+              `/api/v1/search?q=${encodeURIComponent(query.trim())}&mode=${providerMode}`
+            );
+            if (res.ok) {
+              const json = (await res.json()) as { results?: SearchResultItem[] };
+              candidates = json.results ?? [];
+              setSearchState({ key: currentSearchKey, results: candidates });
+            }
+          } catch {
+            candidates = [];
+          }
+        }
+        const exactMatch = candidates.find((item) =>
+          isExactNonSyntheticMatch(item, rawSym)
+        );
+        if (exactMatch) {
+          targetSymbol = exactMatch.symbol;
+          setResolvedSymbol(exactMatch.symbol);
+          setResolvedCompany(exactMatch.name);
+        }
+      }
+    }
+
+    if (!targetSymbol) {
+      setErrorMsg(
+        "Select a matching stock from the search dropdown or enter an exact ticker symbol (e.g., MSFT, RELIANCE.NS, M&M.NS)."
+      );
+      setDropdownOpen(true);
+      return;
+    }
 
     if (!user) {
       setErrorMsg(
@@ -209,7 +297,7 @@ function DashboardContent() {
       { label: "1. Resolving ticker", detail: targetSymbol, state: "RUNNING" },
       { label: "2. Market data", detail: "Fetching bars", state: "RUNNING" },
       { label: "3. SEC filings", detail: "Checking CIK", state: "PENDING" },
-      { label: "4. 4-Agent run", detail: "Queued", state: "PENDING" },
+      { label: "4. 5-Agent run", detail: "Queued", state: "PENDING" },
       { label: "5. Citations", detail: "Pending", state: "PENDING" },
       { label: "6. Persisted", detail: "Pending", state: "PENDING" },
     ]);
@@ -506,7 +594,7 @@ function DashboardContent() {
               htmlFor="dashboard-ticker-search"
               className="font-body text-[12px] font-bold tracking-[0.4px] text-[#F1F5F9]"
             >
-              US Ticker or Company (NYSE / NASDAQ)
+              Ticker or Company (NSE / BSE India ₹ · NYSE / NASDAQ)
             </label>
             <div className="relative flex items-center">
               <Search
@@ -519,17 +607,22 @@ function DashboardContent() {
                 value={query}
                 onFocus={() => setDropdownOpen(true)}
                 onChange={(e) => {
-                  setQuery(e.target.value);
+                  const nextVal = e.target.value;
+                  setQuery(nextVal);
                   setDropdownOpen(true);
-                  const rawSym = e.target.value
-                    .split("—")[0]
-                    .trim()
-                    .toUpperCase();
-                  if (/^[A-Z]{1,5}$/.test(rawSym)) {
+                  const rawSym = nextVal.split("—")[0].trim().toUpperCase();
+                  if (isExchangeQualifiedTicker(rawSym)) {
                     setResolvedSymbol(rawSym);
+                  } else {
+                    setResolvedSymbol(null);
+                    setResolvedCompany(
+                      rawSym
+                        ? `Confirm "${rawSym}" from search results`
+                        : "Select a stock ticker"
+                    );
                   }
                 }}
-                placeholder="Search symbol or company name (e.g., MSFT, AAPL, COST)"
+                placeholder="Search symbol or company (e.g., RELIANCE.NS, TCS.NS, MSFT, AAPL)"
                 className="w-full pl-10 pr-4 py-2.5 rounded-lg bg-[#121821] border border-[#273244] font-body text-[16px] text-[#F1F5F9] focus:outline-none focus:border-[#D97706] focus:ring-1 focus:ring-[#D97706]"
               />
             </div>
@@ -623,7 +716,7 @@ function DashboardContent() {
         <div className="p-4 rounded-xl bg-[#171F2B] border border-[#273244] flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="font-mono text-[14px] font-medium px-2.5 py-1 rounded bg-[#121821] border border-[#273244] text-[#F1F5F9]">
-              {resolvedSymbol}
+              {resolvedSymbol ?? "UNCONFIRMED"}
             </span>
             <div className="flex flex-col">
               <span className="font-title text-[16px] font-bold text-[#F1F5F9]">
@@ -665,7 +758,7 @@ function DashboardContent() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h2 className="font-headline text-[24px] leading-8 text-[#F1F5F9]">
-              Latest Pipeline Execution — {resolvedSymbol}
+              Latest Pipeline Execution — {resolvedSymbol ?? selectedTicker}
             </h2>
             <p className="font-body text-[14px] text-[#94A3B8]">
               Job ID: <span className="font-mono text-[12px]">{latestJobId}</span>{" "}
@@ -673,7 +766,7 @@ function DashboardContent() {
             </p>
           </div>
           <Link
-            href={`/report?ticker=${encodeURIComponent(resolvedSymbol)}`}
+            href={`/report?ticker=${encodeURIComponent(resolvedSymbol ?? selectedTicker)}`}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#B45309] text-white font-body text-[14px] font-bold transition-colors hover:bg-[#92400E]"
           >
             Open completed report

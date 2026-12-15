@@ -248,7 +248,8 @@ export default function SettingsDataControlsPage() {
   }, []);
 
   const llmActive = Boolean(
-    status.hermesCliConfigured ||
+    status.llmConfigured ||
+      status.hermesCliConfigured ||
       status.nvidiaNimConfigured ||
       status.geminiConfigured ||
       status.openaiConfigured
@@ -612,7 +613,7 @@ export default function SettingsDataControlsPage() {
                 </span>{" "}
                 · Contact:{" "}
                 <span className="font-mono text-[12px]">
-                  {status.secUserAgentEmail ?? "divyeshlaptopa15@gmail.com"}
+                  {status.secUserAgentEmail ?? "Configured via APP_ADMIN_EMAIL"}
                 </span>
               </span>
             </div>
@@ -655,7 +656,9 @@ export default function SettingsDataControlsPage() {
                       ? "GEMINI ACTIVE"
                       : status.openaiConfigured
                         ? "OPENAI ACTIVE"
-                        : "QUANT FALLBACK"}
+                        : status.llmConfigured
+                          ? "LLM CONFIGURED"
+                          : "QUANT FALLBACK"}
             </span>
           </div>
         </div>
@@ -686,10 +689,18 @@ export default function SettingsDataControlsPage() {
           )}
           <button
             type="button"
+            disabled={user?.role !== "admin"}
             onClick={handleClearCache}
-            className="cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#121821] text-[#F1F5F9] border border-[#273244] font-body text-[14px] font-bold hover:bg-[#1F2937]"
+            title={
+              user?.role === "admin"
+                ? "Clear shared Postgres/Redis market cache"
+                : "Administrator privileges required to clear shared cache"
+            }
+            className="cursor-pointer inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#121821] text-[#F1F5F9] border border-[#273244] font-body text-[14px] font-bold hover:bg-[#1F2937] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Clear cached market data
+            {user?.role === "admin"
+              ? "Clear cached market data"
+              : "Clear cache (Admin only)"}
           </button>
         </div>
       </section>
