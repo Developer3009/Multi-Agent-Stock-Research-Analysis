@@ -276,7 +276,7 @@ export async function runMultiAgentResearch(params: {
   const [fundRes, techRes, newsRes, riskRes, mlRes] = await Promise.all([
     specialistHttpOnly<SpecialistAgentOutput>(
       "fundamental_agent",
-      `Analyze fundamentals for ${payload.quote.name} (${symbol}): MarketCap=${payload.quote.marketCap}, PE=${payload.fundamentals.peRatio ?? "null"}, ForwardPE=${payload.fundamentals.forwardPe ?? "null"}, RevenueGrowthPct=${payload.fundamentals.revenueGrowthPct ?? "null"}, ProfitMarginPct=${payload.fundamentals.profitMarginPct ?? "null"}, DebtToEquity=${payload.fundamentals.debtToEquity ?? "null"}, ROE=${payload.fundamentals.roePct ?? "null"}, Grade=${payload.fundamentalScorecard.grade} (${payload.fundamentalScorecard.score}/100).${specialistPromptSuffix}`
+      `Analyze fundamentals for ${payload.quote.name} (${symbol}): MarketCap=${payload.quote.marketCap}, PE=${payload.fundamentals.peRatio ?? "null"}, ForwardPE=${payload.fundamentals.forwardPe ?? "null"}, PB=${payload.fundamentals.pbRatio ?? "null"}, RevenueGrowthPct=${payload.fundamentals.revenueGrowthPct ?? "null"}, ProfitMarginPct=${payload.fundamentals.profitMarginPct ?? "null"}, DebtToEquity=${payload.fundamentals.debtToEquity ?? "null"}, ROE=${payload.fundamentals.roePct ?? "null"}, Grade=${payload.fundamentalScorecard.grade} (${payload.fundamentalScorecard.score}/100).${specialistPromptSuffix}`
     ),
     specialistHttpOnly<SpecialistAgentOutput>(
       "technical_agent",

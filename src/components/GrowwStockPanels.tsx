@@ -1754,6 +1754,13 @@ export function FundamentalsGridCard({ data }: { data: StockDetailPayload }) {
       value: fundamentals.forwardPe !== null ? `${fundamentals.forwardPe.toFixed(1)}x` : "N/A",
     },
     {
+      label: "P/B Ratio",
+      value:
+        fundamentals.pbRatio !== null && fundamentals.pbRatio !== undefined
+          ? `${fundamentals.pbRatio.toFixed(2)}x`
+          : "N/A",
+    },
+    {
       label: "EPS (TTM)",
       value: fundamentals.eps !== null ? formatCurrency(fundamentals.eps, quote.currency) : "N/A",
     },

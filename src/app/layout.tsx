@@ -14,7 +14,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Read middleware-injected x-nonce dynamically so Next.js attaches per-request CSP nonces to hydration scripts
+  // Read proxy-injected x-nonce dynamically so Next.js attaches per-request CSP nonces to hydration scripts
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="en" data-csp-nonce={nonce ? "active" : undefined}>

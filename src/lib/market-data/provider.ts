@@ -693,9 +693,17 @@ export async function getStockAnalysisPayload(
 
     if (secSnapshot) {
       secFactsAvailable = Object.keys(secSnapshot.factsSummary).length > 1;
+      const computedPb =
+        secSnapshot.stockholdersEquity &&
+        secSnapshot.stockholdersEquity > 0 &&
+        quote &&
+        quote.marketCap > 0
+          ? Math.round((quote.marketCap / secSnapshot.stockholdersEquity) * 100) / 100
+          : undefined;
       fundamentals = {
         ...fundamentals,
         ...secSnapshot.factsSummary,
+        ...(computedPb !== undefined ? { pbRatio: computedPb } : {}),
         cik: secSnapshot.cik,
       };
       if (quote && secSnapshot.entityName && quote.name === symbol) {
@@ -765,8 +773,18 @@ export async function getStockAnalysisPayload(
   const riskMetrics = computeRiskMetrics(bars, timeframe);
   const mlForecast = computeMlForecast(indicatorBars, fullIndicators);
 
+  const derivedPbRatio =
+    fundamentals.pbRatio ??
+    (fundamentals.peRatio !== null &&
+    fundamentals.peRatio > 0 &&
+    fundamentals.roePct != null &&
+    fundamentals.roePct > 0
+      ? Math.round(((fundamentals.peRatio * fundamentals.roePct) / 100) * 100) / 100
+      : null);
+
   fundamentals = {
     ...fundamentals,
+    pbRatio: derivedPbRatio,
     annualizedVolatilityPct:
       riskMetrics.annualizedVolatilityPct ?? fundamentals.annualizedVolatilityPct,
     maxDrawdown1YPct:

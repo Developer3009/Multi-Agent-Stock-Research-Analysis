@@ -43,6 +43,7 @@ export interface StockFundamentals {
   cik?: string;
   peRatio: number | null;
   forwardPe: number | null;
+  pbRatio?: number | null;
   eps: number | null;
   revenueGrowthPct: number | null;
   revenueCagr5YPct?: number | null;

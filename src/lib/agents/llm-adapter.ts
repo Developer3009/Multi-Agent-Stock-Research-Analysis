@@ -18,7 +18,7 @@ export function isHermesCliEnabled(): boolean {
   if (process.env.VERCEL === "1") return false;
   if (process.env.HERMES_CLI_ENABLED?.trim() !== "true") return false;
   const bin = resolveHermesBinary();
-  return Boolean(bin && fs.existsSync(bin));
+  return Boolean(bin && fs.existsSync(/*turbopackIgnore: true*/ bin));
 }
 
 export function isNvidiaNimEnabled(): boolean {
@@ -65,7 +65,7 @@ async function callHermesCli<T>(params: {
   timeoutMs: number;
 }): Promise<StructuredLlmResult<T> | null> {
   const bin = resolveHermesBinary();
-  if (!fs.existsSync(bin)) return null;
+  if (!bin || !fs.existsSync(/*turbopackIgnore: true*/ bin)) return null;
 
   const combinedPrompt = [
     "SYSTEM INSTRUCTIONS (STRICT):",

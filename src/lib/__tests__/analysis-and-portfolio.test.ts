@@ -210,4 +210,20 @@ describe("analysis, sentiment, market-data fallback & portfolio", () => {
     expect(patterns.some((p) => p.id === "volume-surge")).toBe(false);
     expect(computeBarVolumeRatio(mutated.bars)).toBeCloseTo(1, 2);
   });
+
+  it("derives and scores Price-to-Book (P/B) ratio and includes it in markdown reports", async () => {
+    const tcs = await getStockAnalysisPayload("TCS.NS", "1Y", "simulated");
+    expect(tcs.fundamentals.pbRatio).not.toBeNull();
+    expect(tcs.fundamentals.pbRatio!).toBeGreaterThan(0);
+    expect(tcs.markdown).toContain("Price / Book (P/B):");
+
+    const bank = await getStockAnalysisPayload("HDFCBANK.NS", "1Y", "simulated");
+    const modScore = scoreFundamentals(bank.quote, {
+      ...bank.fundamentals,
+      pbRatio: 2.1,
+    });
+    expect(
+      modScore.highlights.some((h) => h.includes("Price-to-Book ratio (2.10x"))
+    ).toBe(true);
+  });
 });

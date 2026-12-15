@@ -184,6 +184,19 @@ export function scoreFundamentals(
     }
   }
 
+  if (fundamentals.pbRatio !== null && fundamentals.pbRatio !== undefined && fundamentals.pbRatio > 0) {
+    if (fundamentals.pbRatio < 2.5) {
+      score += 4;
+      highlights.push(
+        `Modest Price-to-Book ratio (${fundamentals.pbRatio.toFixed(2)}x book value).`
+      );
+    } else if (fundamentals.pbRatio > 15) {
+      risks.push(
+        `Elevated Price-to-Book multiple (${fundamentals.pbRatio.toFixed(2)}x) reflects high intangible expectations.`
+      );
+    }
+  }
+
   if (fundamentals.debtToEquity !== null) {
     if (fundamentals.debtToEquity < 0.6) {
       score += 6;

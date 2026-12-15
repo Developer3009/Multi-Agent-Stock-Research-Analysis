@@ -17,7 +17,9 @@ Unlike traditional Python-only notebooks, this repository runs a **unified full-
 │   │   │   ├── ai/analyze/          # Authenticated AI synthesis endpoint
 │   │   │   ├── auth/                # Google OAuth 2.0, Email/Password, Demo, JWT Sessions
 │   │   │   ├── stocks/              # Quote, OHLCV chart, Search, Peer Compare
-│   │   │   └── v1/research/         # Streaming SSE 4/5-Agent research job runner
+│   │   │   └── v1/
+│   │   │       ├── research/        # Streaming SSE 5-Agent research job runner
+│   │   │       └── stocks/[symbol]/stream/  # Live Session SSE ticks + VWAP/ORB stream
 │   │   ├── dashboard/               # Ticker resolution & live multi-agent pipeline launcher
 │   │   ├── report/                  # Split-pane charting terminal & full research dossier
 │   │   ├── compare/                 # Side-by-side peer fundamental & risk comparison
@@ -34,12 +36,16 @@ Unlike traditional Python-only notebooks, this repository runs a **unified full-
 │       │   ├── sec-edgar.ts         # SEC EDGAR CIK directory & XBRL/filing fetch (HTTPS allowlist)
 │       │   └── mock-data.ts         # Curated US + NSE/BSE deterministic offline fallback profiles
 │       ├── indicators.ts            # SMA, EMA, RSI-14, MACD, Bollinger Bands, ATR-14, Drawdown
+│       ├── intraday-forecast.ts     # Session VWAP, 15m ORB, Volume Surge & 15m/60m predictor
 │       ├── ml-forecast.ts           # Walk-forward Ridge Regression + EWMA volatility cones
-│       ├── analysis.ts              # Deterministic scorecard & quantitative summary engine
+│       ├── analysis.ts              # Deterministic scorecard (P/E, P/B, ROE) & quant engine
 │       ├── format.ts                # Currency-safe formatting (INR Crores/₹, USD, CAD, EUR, etc.)
-│       ├── jwt.ts / auth.ts         # HS256 JWT issuance, rotation, revocation & PBKDF2 passwords
+│       ├── jwt.ts / auth.ts         # HS256 JWT issuance, rotation, revocation & scrypt passwords
 │       ├── db.ts                    # PostgreSQL (Neon / Local Docker) + SQLite local test adapter
-│       └── rate-limit.ts / redis.ts # Upstash / Redis sliding-window rate limiter + token revocation
+│       └── rate-limit.ts / redis.ts # Upstash / Redis rate limiter, revocation & live tick store
+│   └── proxy.ts                     # CSP per-request nonces, request IDs & JWT route gating
+├── workers/live-market-worker.mjs   # Optional always-on Finnhub / Angel One SmartAPI WS worker
+├── ml/train_cross_sectional.py      # Offline LightGBM quantile trainer (purged walk-forward CV)
 ├── docker-compose.yml               # Local PostgreSQL 16 + Redis 7 services
 └── .github/workflows/ci.yml         # CI: typecheck, Vitest suite, ESLint, Next.js build
 ```
@@ -67,7 +73,7 @@ flowchart LR
 ```
 
 ### Agents & Safeguards
-1. **`fundamental_agent`** — Evaluates market cap, P/E, forward P/E, margins, ROE, debt-to-equity, and SEC EDGAR XBRL facts (or NSE/BSE fundamentals).
+1. **`fundamental_agent`** — Evaluates market cap, P/E, forward P/E, P/B ratio, margins, ROE, debt-to-equity, and SEC EDGAR XBRL facts (or NSE/BSE fundamentals).
 2. **`technical_agent`** — Summarizes descriptive historical indicators (RSI-14, MACD, SMA-20/50/200, Support/Resistance) strictly without guaranteed predictions.
 3. **`news_sentiment_agent`** — Scores official announcements and headlines for polarity balance.
 4. **`risk_agent`** — Audits annualized volatility, maximum drawdown, stale/fallback warnings, and conflicts across fundamental vs. technical signals.
@@ -84,7 +90,8 @@ flowchart LR
 - **Multi-Exchange Coverage**: Supports US tickers (`AAPL`, `MSFT`, `NVDA`) in `$ USD`, Indian NSE (`RELIANCE.NS`, `TCS.NS`, `HDFCBANK.NS`, `INFY.NS`, `ICICIBANK.NS`, `SBIN.NS`, `TMPV.NS`, `M&M.NS`) and BSE (`RELIANCE.BO`, `TCS.BO`) in `₹ INR` with Indian numbering and Market Cap in Crores (`Cr` / `L Cr`), plus currency-safe formatting for CAD/EUR/GBP/JPY.
 - **Interactive Charting Terminal**:
   - `Candles`, `Heikin-Ashi`, and `Line` modes
-  - Overlays: `SMA-20`, `SMA-50`, `SMA-200`, `EMA 12/26`, shaded `Bollinger Bands (20,2)`, `Auto-Fib` retracements, Classic `Pivots (PP/R1/S1)`, and `ML 30D Cone`
+  - Overlays: `SMA-20`, `SMA-50`, `SMA-200`, `EMA 12/26`, shaded `Bollinger Bands (20,2)`, `Auto-Fib` retracements, `VWAP`, Classic `Pivots (PP/R1/S1)`, and `ML 30D Cone`
+  - **Live Session Mode**: Real-time SSE stream (`/api/v1/stocks/[symbol]/stream`) updating `1m` candles, Session VWAP, 15m ORB breakout state, and `15m`/`60m` intraday forecasts; automatically consumes sub-second Redis ticks when `npm run worker:live` (Finnhub or Angel One SmartAPI WebSocket) is active.
   - Interactive Drawing Tools: Crosshair OHLCV inspector, 2-point `Trendline` tool with `%` delta, horizontal `Price Line` pins
   - Synchronized lower `RSI (14)` and `MACD (12,26,9)` sub-panels
 - **Trader Toolkit & Sticky Inspector Dock**:

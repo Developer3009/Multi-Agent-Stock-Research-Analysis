@@ -11,7 +11,7 @@ const PROTECTED_PAGE_PREFIXES = [
 
 const PROTECTED_API_PREFIXES = ["/api/v1/", "/api/auth/sessions"];
 
-function extractMiddlewareToken(request: NextRequest): string | undefined {
+function extractProxyToken(request: NextRequest): string | undefined {
   const authHeader = request.headers.get("authorization");
   if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
     const bearer = authHeader.slice(7).trim();
@@ -20,7 +20,7 @@ function extractMiddlewareToken(request: NextRequest): string | undefined {
   return request.cookies.get("stockmind_session")?.value;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const requestId =
     request.headers.get("x-request-id")?.trim() || globalThis.crypto.randomUUID();
@@ -62,7 +62,7 @@ export async function middleware(request: NextRequest) {
     return res;
   }
 
-  const token = extractMiddlewareToken(request);
+  const token = extractProxyToken(request);
   const claims = token
     ? await verifySessionJwt(token, getJwtAuthSecret())
     : null;

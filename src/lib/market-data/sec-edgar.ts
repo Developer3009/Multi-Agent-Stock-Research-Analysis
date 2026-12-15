@@ -15,6 +15,7 @@ export interface SecCompanySnapshot {
   sicDescription: string | null;
   filings: SourceDocumentRecord[];
   factsSummary: Partial<StockFundamentals>;
+  stockholdersEquity?: number | null;
   sourceDocuments: SourceDocumentRecord[];
   retrievedAt: string;
 }
@@ -274,6 +275,7 @@ export async function fetchSecCompanySnapshot(params: {
   }
 
   const factsSummary: Partial<StockFundamentals> = { cik };
+  let stockholdersEquity: number | null = null;
   const sourceDocuments: SourceDocumentRecord[] = [...filings];
 
   if (factsRes) {
@@ -342,8 +344,11 @@ export async function fetchSecCompanySnapshot(params: {
         equity[0].val > 0 &&
         netIncome[0]?.val !== undefined
       ) {
+        stockholdersEquity = equity[0].val;
         factsSummary.roePct =
           Math.round((netIncome[0].val / equity[0].val) * 1000) / 10;
+      } else if (equity[0]?.val && equity[0].val > 0) {
+        stockholdersEquity = equity[0].val;
       }
 
       if (eps[0]?.val !== undefined) {
@@ -377,6 +382,7 @@ export async function fetchSecCompanySnapshot(params: {
     sicDescription,
     filings,
     factsSummary,
+    stockholdersEquity,
     sourceDocuments,
     retrievedAt,
   };

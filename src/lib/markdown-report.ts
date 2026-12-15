@@ -49,6 +49,7 @@ export function buildReportMarkdown(payload: StockDetailPayload): string {
     `- **Market Cap:** ${formatMarketCap(payload.quote.marketCap, currency)}`,
     `- **Latest Close:** ${formatCurrency(payload.quote.price, currency)}`,
     `- **P/E (TTM / Forward):** ${payload.fundamentals.peRatio ?? "N/A"}x / ${payload.fundamentals.forwardPe ?? "N/A"}x`,
+    `- **Price / Book (P/B):** ${payload.fundamentals.pbRatio !== null && payload.fundamentals.pbRatio !== undefined ? `${payload.fundamentals.pbRatio.toFixed(2)}x` : "N/A"}`,
     `- **Revenue Growth (YoY):** ${payload.fundamentals.revenueGrowthPct !== null ? `${payload.fundamentals.revenueGrowthPct.toFixed(1)}%` : "N/A"}`,
     `- **Profit Margin:** ${payload.fundamentals.profitMarginPct !== null ? `${payload.fundamentals.profitMarginPct.toFixed(1)}%` : "N/A"}`,
     `- **Debt / Equity:** ${payload.fundamentals.debtToEquity !== null ? `${payload.fundamentals.debtToEquity.toFixed(2)}x` : "N/A"}`,
