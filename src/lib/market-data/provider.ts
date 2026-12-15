@@ -26,6 +26,7 @@ import {
 import { normalizeCurrencyCode } from "@/lib/format";
 import { buildReportMarkdown } from "@/lib/markdown-report";
 import { computeMlForecast } from "@/lib/ml-forecast";
+import { resolveUserDailyQuotaLimit } from "@/lib/validate";
 import {
   fetchSecCompanySnapshot,
   getSecTickerDirectory,
@@ -81,9 +82,6 @@ function yahooParamsForTimeframe(timeframe: Timeframe): {
 const MAX_ALPHA_VANTAGE_CALLS_PER_DAY = Number(
   process.env.MAX_ALPHA_VANTAGE_CALLS_PER_DAY || "20"
 );
-const USER_REPORTS_DAILY_LIMIT = Number(
-  process.env.MAX_REPORTS_PER_USER_PER_DAY || "3"
-);
 
 export async function getProviderStatus(): Promise<ProviderStatus> {
   let alphaVantageCallsToday = 0;
@@ -112,7 +110,7 @@ export async function getProviderStatus(): Promise<ProviderStatus> {
     secUserAgentEmail: process.env.APP_ADMIN_EMAIL?.trim() || undefined,
     alphaVantageCallsToday,
     alphaVantageDailyLimit: MAX_ALPHA_VANTAGE_CALLS_PER_DAY,
-    userReportsDailyLimit: USER_REPORTS_DAILY_LIMIT,
+    userReportsDailyLimit: resolveUserDailyQuotaLimit(),
     databaseKind: dbPing.kind,
     redisStatus,
   };

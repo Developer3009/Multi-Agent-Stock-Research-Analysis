@@ -9,13 +9,17 @@ import { POST as postLogin } from "@/app/api/auth/login/route";
 import { GET as getMe } from "@/app/api/auth/me/route";
 import { GET as getCompareStocks } from "@/app/api/stocks/compare/route";
 import { POST as postClearCache } from "@/app/api/v1/cache/clear/route";
+import { POST as postResearch } from "@/app/api/v1/research/route";
+import { GET as getSettings } from "@/app/api/v1/settings/route";
 import { createSessionCookieValue, hashPassword } from "@/lib/auth";
 import {
   createEmailUser,
   getDb,
+  insertUserResearchJob,
   resetDbForTests,
   upsertOAuthUser,
 } from "@/lib/db";
+import { getStockAnalysisPayload } from "@/lib/market-data/provider";
 import { resetMemoryRateLimiterForTests } from "@/lib/rate-limit";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "stockmind-routes-"));
@@ -193,5 +197,122 @@ describe("API route security, RBAC, isolation, and validation", () => {
     expect(meRes.status).toBe(200);
     const meJson = (await meRes.json()) as Record<string, unknown>;
     expect(meJson.adminEmail).toBeUndefined();
+  });
+
+  it("enforces daily quota for standard users without misleading cache instructions and exempts admins", async () => {
+    const prevQuota = process.env.MAX_REPORTS_PER_USER_PER_DAY;
+    process.env.MAX_REPORTS_PER_USER_PER_DAY = "1";
+    try {
+      const user = await createEmailUser({
+        email: "quota@example.com",
+        name: "Quota User",
+        passwordHash: hashPassword("QuotaPass123!"),
+      });
+      const userSession = await createSessionCookieValue(user.id);
+      const samplePayload = await getStockAnalysisPayload("MSFT", "1Y", "simulated");
+      await insertUserResearchJob({
+        userId: user.id,
+        job: {
+          id: "quota-job-1",
+          symbol: "MSFT",
+          companyName: "Microsoft Corp.",
+          periodDays: 365,
+          timeframe: "1Y",
+          status: "COMPLETED",
+          citationsCount: 0,
+          wallTimeSec: 0.2,
+          dataAsOf: samplePayload.dataQuality?.dataAsOf ?? "2026-12-15",
+          source: samplePayload.source,
+          includeFilings: false,
+          createdAt: new Date().toISOString(),
+        },
+        report: samplePayload,
+        sourceDocuments: samplePayload.sourceDocuments ?? [],
+        stageRuns: [],
+      });
+
+      const userSettingsRes = await getSettings(
+        new NextRequest("http://localhost:3000/api/v1/settings", {
+          headers: { Authorization: `Bearer ${userSession.cookieValue}` },
+        })
+      );
+      expect(userSettingsRes.status).toBe(200);
+      const userSettings = (await userSettingsRes.json()) as {
+        dailyQuotaLimit: number;
+      };
+      expect(userSettings.dailyQuotaLimit).toBe(1);
+
+      const blockedRes = await postResearch(
+        new NextRequest("http://localhost:3000/api/v1/research", {
+          method: "POST",
+          headers: {
+            Origin: "http://localhost:3000",
+            Authorization: `Bearer ${userSession.cookieValue}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ticker: "AAPL", mode: "simulated" }),
+        })
+      );
+      expect(blockedRes.status).toBe(429);
+      const blockedJson = (await blockedRes.json()) as {
+        error: string;
+        code: string;
+      };
+      expect(blockedJson.code).toBe("daily_quota_exceeded");
+      expect(blockedJson.error).not.toContain("Clear cache");
+
+      const admin = await upsertOAuthUser({
+        email: "admin@example.com",
+        name: "Admin",
+        provider: "google",
+        verifiedEmail: true,
+      });
+      const adminSession = await createSessionCookieValue(admin.id);
+      await insertUserResearchJob({
+        userId: admin.id,
+        job: {
+          id: "quota-job-admin-1",
+          symbol: "MSFT",
+          companyName: "Microsoft Corp.",
+          periodDays: 365,
+          timeframe: "1Y",
+          status: "COMPLETED",
+          citationsCount: 0,
+          wallTimeSec: 0.2,
+          dataAsOf: samplePayload.dataQuality?.dataAsOf ?? "2026-12-15",
+          source: samplePayload.source,
+          includeFilings: false,
+          createdAt: new Date().toISOString(),
+        },
+        report: samplePayload,
+        sourceDocuments: samplePayload.sourceDocuments ?? [],
+        stageRuns: [],
+      });
+
+      const adminRes = await postResearch(
+        new NextRequest("http://localhost:3000/api/v1/research", {
+          method: "POST",
+          headers: {
+            Origin: "http://localhost:3000",
+            Authorization: `Bearer ${adminSession.cookieValue}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            ticker: "TCS.NS",
+            mode: "simulated",
+            includeFilings: false,
+          }),
+        })
+      );
+      expect(adminRes.status).toBe(201);
+      const adminJson = (await adminRes.json()) as { dailyQuotaLimit: number };
+      expect(adminJson.dailyQuotaLimit).toBe(1000);
+    } finally {
+      if (prevQuota === undefined) {
+        delete process.env.MAX_REPORTS_PER_USER_PER_DAY;
+      } else {
+        process.env.MAX_REPORTS_PER_USER_PER_DAY = prevQuota;
+      }
+    }
   });
 });

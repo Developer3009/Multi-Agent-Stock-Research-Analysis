@@ -82,7 +82,7 @@ function DashboardContent() {
   const [resolvedCompany, setResolvedCompany] = useState(
     initialTicker === "MSFT" ? "Microsoft Corporation" : `${initialTicker} Equity`
   );
-  const [resolvedCik, setResolvedCik] = useState("0000789019");
+  const [resolvedCik, setResolvedCik] = useState("CIK 0000789019");
   const [searchState, setSearchState] = useState<{
     key: string;
     results: SearchResultItem[];
@@ -162,7 +162,11 @@ function DashboardContent() {
       .then((payload: StockDetailPayload | null) => {
         if (!payload || cancelled) return;
         setResolvedCompany(payload.quote.name);
-        setResolvedCik(payload.fundamentals.cik ?? "EDGAR-MAPPED");
+        setResolvedCik(
+          payload.fundamentals.cik
+            ? `CIK ${payload.fundamentals.cik}`
+            : `${payload.quote.exchange} · No SEC CIK`
+        );
       })
       .catch(() => {
         // ignore initial preview lookup errors
@@ -405,7 +409,11 @@ function DashboardContent() {
       const { job, report } = json;
       setResolvedSymbol(report.quote.symbol);
       setResolvedCompany(report.quote.name);
-      setResolvedCik(report.fundamentals.cik ?? "EDGAR-MAPPED");
+      setResolvedCik(
+        report.fundamentals.cik
+          ? `CIK ${report.fundamentals.cik}`
+          : `${report.quote.exchange} · No SEC CIK`
+      );
 
       updateStage(0, {
         detail: report.fundamentals.cik
@@ -653,7 +661,7 @@ function DashboardContent() {
             )}
 
             <span className="font-body text-[13px] text-[#94A3B8]">
-              Resolved via cached SEC CIK mapping (CIK {resolvedCik} · No API
+              Resolved via cached exchange/SEC mapping ({resolvedCik} · No API
               quota spent).
             </span>
           </div>

@@ -36,3 +36,16 @@ export function validateDisplayName(raw: unknown): string | null {
   if (trimmed.length < 2 || trimmed.length > 60) return null;
   return trimmed;
 }
+
+export function resolveUserDailyQuotaLimit(role?: string): number {
+  if (role === "admin") {
+    return 1000;
+  }
+  const parsed = Number(
+    process.env.MAX_REPORTS_PER_USER_PER_DAY?.trim() || "25"
+  );
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return 25;
+  }
+  return Math.min(Math.floor(parsed), 1000);
+}

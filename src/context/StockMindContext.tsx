@@ -64,7 +64,7 @@ export function StockMindProvider({ children }: { children: React.ReactNode }) {
     useState<WatchlistEntry[]>(DEFAULT_WATCHLIST);
   const [history, setHistory] = useState<ResearchJobRecord[]>([]);
   const [dailyQuotaUsed, setDailyQuotaUsed] = useState(0);
-  const [dailyQuotaLimit, setDailyQuotaLimit] = useState(3);
+  const [dailyQuotaLimit, setDailyQuotaLimit] = useState(25);
   const [providerMode, setProviderModeState] = useState<ProviderMode>("auto");
   const [lastClearedAt, setLastClearedAt] = useState<string | null>(null);
   const [selectedTicker, setSelectedTickerState] = useState("MSFT");

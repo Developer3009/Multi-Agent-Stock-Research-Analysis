@@ -6,7 +6,7 @@ import {
   setUserProviderMode,
 } from "@/lib/db";
 import { verifySameOrigin } from "@/lib/security";
-import { parseJsonBody } from "@/lib/validate";
+import { parseJsonBody, resolveUserDailyQuotaLimit } from "@/lib/validate";
 import type { ProviderMode } from "@/types/stock";
 
 export async function GET(request: NextRequest) {
@@ -15,9 +15,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Authentication required." }, { status: 401 });
   }
 
-  const dailyQuotaLimit = Number(
-    process.env.MAX_REPORTS_PER_USER_PER_DAY || "3"
-  );
+  const dailyQuotaLimit = resolveUserDailyQuotaLimit(user.role);
 
   const [providerMode, dailyQuotaUsed] = await Promise.all([
     getUserProviderMode(user.id),

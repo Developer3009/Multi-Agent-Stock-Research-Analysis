@@ -21,7 +21,11 @@ import {
 } from "@/lib/rate-limit";
 import { acquireIdempotencyLock } from "@/lib/redis";
 import { verifySameOrigin } from "@/lib/security";
-import { normalizeTickerSymbol, parseJsonBody } from "@/lib/validate";
+import {
+  normalizeTickerSymbol,
+  parseJsonBody,
+  resolveUserDailyQuotaLimit,
+} from "@/lib/validate";
 import type {
   ProviderMode,
   ResearchJobRecord,
@@ -29,9 +33,6 @@ import type {
 } from "@/types/stock";
 
 const VALID_TIMEFRAMES = new Set<Timeframe>(["3M", "1Y", "ALL"]);
-const DAILY_QUOTA_LIMIT = Number(
-  process.env.MAX_REPORTS_PER_USER_PER_DAY || "3"
-);
 
 function formatSseFrame(event: string, data: unknown): string {
   return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -61,6 +62,8 @@ export async function POST(request: NextRequest) {
       "Too many concurrent research requests. Please wait a minute."
     );
   }
+
+  const dailyQuotaLimit = resolveUserDailyQuotaLimit(user.role);
 
   const parsedBody = await parseJsonBody<{
     ticker?: string;
@@ -109,7 +112,7 @@ export async function POST(request: NextRequest) {
         sourceDocuments: existing.sourceDocuments,
         stageRuns: existing.stageRuns,
         dailyQuotaUsed: await countTodayUserResearchJobs(user.id),
-        dailyQuotaLimit: DAILY_QUOTA_LIMIT,
+        dailyQuotaLimit,
         idempotentReplay: true,
       };
       if (wantsStream) {
@@ -142,11 +145,11 @@ export async function POST(request: NextRequest) {
   }
 
   const usedToday = await countTodayUserResearchJobs(user.id);
-  if (usedToday >= DAILY_QUOTA_LIMIT) {
+  if (user.role !== "admin" && usedToday >= dailyQuotaLimit) {
     return createApiErrorResponse({
       status: 429,
       code: "daily_quota_exceeded",
-      message: `Daily research quota (${DAILY_QUOTA_LIMIT} runs/day) reached. Clear cache in Settings or reopen saved reports from History.`,
+      message: `Daily research quota (${dailyQuotaLimit} runs/day) reached. Reopen saved reports from History or try again tomorrow.`,
     });
   }
 
@@ -280,7 +283,7 @@ export async function POST(request: NextRequest) {
       sourceDocuments: sourceDocs,
       stageRuns,
       dailyQuotaUsed: usedToday + 1,
-      dailyQuotaLimit: DAILY_QUOTA_LIMIT,
+      dailyQuotaLimit,
       idempotentReplay: false,
     };
   };
