@@ -11,12 +11,15 @@ import {
   GitCompare,
   Info,
   Minus,
+  Radio,
   RotateCcw,
   ShieldCheck,
   Sparkles,
   Target,
   TrendingUp,
 } from "lucide-react";
+import { computeIndicators } from "@/lib/indicators";
+import { computeSessionVwap } from "@/lib/intraday-forecast";
 import {
   formatCompactNumber,
   formatCurrency,
@@ -26,6 +29,7 @@ import {
   getCurrencySymbol,
 } from "@/lib/format";
 import type {
+  LiveMarketStreamEvent,
   StockDetailPayload,
   Timeframe,
 } from "@/types/stock";
@@ -365,11 +369,19 @@ export function InteractivePriceChart({
   timeframe,
   onTimeframeChange,
   loading,
+  liveEnabled = false,
+  onToggleLive,
+  liveEvent,
+  liveStatus = "off",
 }: {
   data: StockDetailPayload;
   timeframe: Timeframe;
   onTimeframeChange: (tf: Timeframe) => void;
   loading: boolean;
+  liveEnabled?: boolean;
+  onToggleLive?: () => void;
+  liveEvent?: LiveMarketStreamEvent | null;
+  liveStatus?: "off" | "connecting" | "streaming" | "reconnecting";
 }) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [chartMode, setChartMode] = useState<"candles" | "heikin" | "line">("candles");
@@ -381,6 +393,7 @@ export function InteractivePriceChart({
   const [showBollinger, setShowBollinger] = useState(false);
   const [showFib, setShowFib] = useState(false);
   const [showPivots, setShowPivots] = useState(false);
+  const [showVwap, setShowVwap] = useState(true);
   const [showMlCone, setShowMlCone] = useState(true);
   const [showRsiPane, setShowRsiPane] = useState(false);
   const [showMacdPane, setShowMacdPane] = useState(false);
@@ -407,7 +420,48 @@ export function InteractivePriceChart({
     setPriceLines([]);
   }
 
-  const rawBars = data.bars;
+  const matchingLive =
+    liveEnabled && liveEvent && liveEvent.tick.symbol === data.quote.symbol
+      ? liveEvent
+      : null;
+  const useLive1mBars = Boolean(
+    matchingLive && timeframe === "1D" && matchingLive.bars.length >= 2
+  );
+
+  const rawBars = useMemo(() => {
+    if (useLive1mBars && matchingLive) {
+      return matchingLive.bars;
+    }
+    if (matchingLive && data.bars.length > 0) {
+      const next = [...data.bars];
+      const last = next[next.length - 1];
+      const lp = matchingLive.tick.price;
+      next[next.length - 1] = {
+        ...last,
+        close: lp,
+        high: Math.max(last.high, lp),
+        low: Math.min(last.low, lp),
+      };
+      return next;
+    }
+    return data.bars;
+  }, [data.bars, matchingLive, useLive1mBars]);
+
+  const activeIndicators = useMemo(
+    () => (useLive1mBars ? computeIndicators(rawBars) : data.indicators),
+    [data.indicators, rawBars, useLive1mBars]
+  );
+
+  const activeVwapSeries = useMemo(() => {
+    if (useLive1mBars && matchingLive) {
+      return matchingLive.vwapSeries;
+    }
+    if (timeframe === "1D" || timeframe === "1W") {
+      return computeSessionVwap(rawBars).series;
+    }
+    return [] as (number | null)[];
+  }, [matchingLive, rawBars, timeframe, useLive1mBars]);
+
   const displayBars = useMemo(
     () => (chartMode === "heikin" ? computeHeikinAshi(rawBars) : rawBars),
     [chartMode, rawBars]
@@ -421,13 +475,22 @@ export function InteractivePriceChart({
   const activeBar = rawBars[activeIdx];
   const prevActiveBar = activeIdx > 0 ? rawBars[activeIdx - 1] : null;
   const firstBar = rawBars[0];
-  const displayPrice = activeBar?.close ?? data.quote.price;
+  const displayPrice =
+    hoverIdx === null && matchingLive
+      ? matchingLive.tick.price
+      : activeBar?.close ?? data.quote.price;
   const periodChange =
-    firstBar && firstBar.close > 0 ? displayPrice - firstBar.close : data.quote.change;
+    hoverIdx === null && matchingLive && timeframe === "1D"
+      ? matchingLive.tick.change
+      : firstBar && firstBar.close > 0
+        ? displayPrice - firstBar.close
+        : data.quote.change;
   const periodPct =
-    firstBar && firstBar.close > 0
-      ? (periodChange / firstBar.close) * 100
-      : data.quote.changePercent;
+    hoverIdx === null && matchingLive && timeframe === "1D"
+      ? matchingLive.tick.changePercent
+      : firstBar && firstBar.close > 0
+        ? (periodChange / firstBar.close) * 100
+        : data.quote.changePercent;
   const barChgPct =
     activeBar && prevActiveBar && prevActiveBar.close > 0
       ? ((activeBar.close - prevActiveBar.close) / prevActiveBar.close) * 100
@@ -441,24 +504,24 @@ export function InteractivePriceChart({
     data.mlForecast?.horizons[0];
 
   const rsiSlice = useMemo(
-    () => data.indicators.rsi14.slice(-rawBars.length),
-    [data.indicators.rsi14, rawBars.length]
+    () => activeIndicators.rsi14.slice(-rawBars.length),
+    [activeIndicators.rsi14, rawBars.length]
   );
   const macdSlice = useMemo(
-    () => data.indicators.macd.slice(-rawBars.length),
-    [data.indicators.macd, rawBars.length]
+    () => activeIndicators.macd.slice(-rawBars.length),
+    [activeIndicators.macd, rawBars.length]
   );
   const macdSigSlice = useMemo(
-    () => data.indicators.macdSignal.slice(-rawBars.length),
-    [data.indicators.macdSignal, rawBars.length]
+    () => activeIndicators.macdSignal.slice(-rawBars.length),
+    [activeIndicators.macdSignal, rawBars.length]
   );
   const macdHistSlice = useMemo(
-    () => data.indicators.macdHistogram.slice(-rawBars.length),
-    [data.indicators.macdHistogram, rawBars.length]
+    () => activeIndicators.macdHistogram.slice(-rawBars.length),
+    [activeIndicators.macdHistogram, rawBars.length]
   );
   const atrSlice = useMemo(
-    () => data.indicators.atr14.slice(-rawBars.length),
-    [data.indicators.atr14, rawBars.length]
+    () => activeIndicators.atr14.slice(-rawBars.length),
+    [activeIndicators.atr14, rawBars.length]
   );
 
   const chart = useMemo(() => {
@@ -502,6 +565,7 @@ export function InteractivePriceChart({
         bbUpperPath: "",
         bbLowerPath: "",
         bbBandPath: "",
+        vwapPath: "",
         rsiPath: "",
         macdPath: "",
         macdSigPath: "",
@@ -540,13 +604,14 @@ export function InteractivePriceChart({
     }
 
     const n = displayBars.length;
-    const sma20Slice = data.indicators.sma20.slice(-n);
-    const sma50Slice = data.indicators.sma50.slice(-n);
-    const sma200Slice = data.indicators.sma200.slice(-n);
-    const ema12Slice = data.indicators.ema12.slice(-n);
-    const ema26Slice = data.indicators.ema26.slice(-n);
-    const bbUpSlice = data.indicators.bollingerUpper.slice(-n);
-    const bbLowSlice = data.indicators.bollingerLower.slice(-n);
+    const sma20Slice = activeIndicators.sma20.slice(-n);
+    const sma50Slice = activeIndicators.sma50.slice(-n);
+    const sma200Slice = activeIndicators.sma200.slice(-n);
+    const ema12Slice = activeIndicators.ema12.slice(-n);
+    const ema26Slice = activeIndicators.ema26.slice(-n);
+    const bbUpSlice = activeIndicators.bollingerUpper.slice(-n);
+    const bbLowSlice = activeIndicators.bollingerLower.slice(-n);
+    const vwapSlice = activeVwapSeries.slice(-n);
 
     const values: number[] = [];
     let swingHigh = -Infinity;
@@ -572,6 +637,9 @@ export function InteractivePriceChart({
       if (showBollinger) {
         if (bbUpSlice[i] != null) values.push(bbUpSlice[i]!);
         if (bbLowSlice[i] != null) values.push(bbLowSlice[i]!);
+      }
+      if (showVwap && vwapSlice[i] != null) {
+        values.push(vwapSlice[i]!);
       }
     });
     if (showMlCone && h30 && h30.confidence !== "insufficient") {
@@ -758,6 +826,8 @@ export function InteractivePriceChart({
       bbUpperPath: buildPath(bbUpSlice, yAt),
       bbLowerPath: buildPath(bbLowSlice, yAt),
       bbBandPath,
+      vwapPath:
+        showVwap && vwapSlice.length > 0 ? buildPath(vwapSlice, yAt) : "",
       rsiPath,
       macdPath,
       macdSigPath,
@@ -777,13 +847,14 @@ export function InteractivePriceChart({
     };
   }, [
     chartMode,
-    data.indicators.bollingerLower,
-    data.indicators.bollingerUpper,
-    data.indicators.ema12,
-    data.indicators.ema26,
-    data.indicators.sma20,
-    data.indicators.sma200,
-    data.indicators.sma50,
+    activeIndicators.bollingerLower,
+    activeIndicators.bollingerUpper,
+    activeIndicators.ema12,
+    activeIndicators.ema26,
+    activeIndicators.sma20,
+    activeIndicators.sma200,
+    activeIndicators.sma50,
+    activeVwapSeries,
     displayBars,
     h30,
     macdHistSlice,
@@ -803,6 +874,7 @@ export function InteractivePriceChart({
     showSma20,
     showSma200,
     showSma50,
+    showVwap,
   ]);
 
   const activePoint = chart.points[activeIdx];
@@ -885,13 +957,55 @@ export function InteractivePriceChart({
             <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#171F2B] border border-[#273244] text-[#22D3EE]">
               {data.quote.exchange} · {data.quote.currency}
             </span>
+            {onToggleLive && (
+              <button
+                type="button"
+                onClick={onToggleLive}
+                className={`cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-mono text-[11px] font-bold transition-colors ${
+                  liveEnabled
+                    ? "bg-[#064E3B] border-[#34D399]/60 text-[#34D399]"
+                    : "bg-[#171F2B] border-[#273244] text-[#94A3B8] hover:text-[#F1F5F9]"
+                }`}
+                title="Stream live intraday updates & online VWAP/ORB forecast"
+              >
+                <Radio
+                  className={`w-3 h-3 ${liveEnabled ? "animate-pulse text-[#34D399]" : ""}`}
+                />
+                <span>
+                  {liveEnabled
+                    ? liveStatus === "connecting"
+                      ? "CONNECTING"
+                      : liveStatus === "reconnecting"
+                        ? "RECONNECTING"
+                        : "LIVE SESSION"
+                    : "LIVE OFF"}
+                </span>
+              </button>
+            )}
             <span className="font-mono text-[12px] text-[#94A3B8]">
               {activeBar ? `${activeBar.time} · ${timeframe}` : timeframe}
             </span>
           </div>
           <span className="font-body text-[12px] text-[#94A3B8]">
-            Groww · Angel One · Upstox Terminal · {rawBars.length} validated bars ({data.source.toUpperCase()}) · As of{" "}
-            {data.dataQuality?.dataAsOf ?? rawBars[rawBars.length - 1]?.time ?? "Latest"}
+            {matchingLive ? (
+              <>
+                <span className="text-[#34D399] font-mono">
+                  {matchingLive.tick.feedSource.toUpperCase()}
+                </span>{" "}
+                · {matchingLive.tick.marketSessionLabel} ({matchingLive.exchangeTimeLabel}) ·{" "}
+                {matchingLive.tick.latencyMs != null
+                  ? `${matchingLive.tick.latencyMs}ms · `
+                  : ""}
+              </>
+            ) : (
+              <>
+                Groww · Angel One · Upstox Terminal · {rawBars.length} validated bars ({data.source.toUpperCase()}) ·{" "}
+              </>
+            )}
+            As of{" "}
+            {matchingLive
+              ? matchingLive.tick.timestamp.slice(11, 19) + " UTC"
+              : data.dataQuality?.dataAsOf ?? rawBars[rawBars.length - 1]?.time ?? "Latest"}
           </span>
         </div>
 
@@ -1009,6 +1123,7 @@ export function InteractivePriceChart({
             ["EMA 12/26", showEmaCross, () => setShowEmaCross((v) => !v), "#34D399"],
             ["Bollinger", showBollinger, () => setShowBollinger((v) => !v), "#38BDF8"],
             ["Auto-Fib", showFib, () => setShowFib((v) => !v), "#FBBF24"],
+            ["VWAP", showVwap, () => setShowVwap((v) => !v), "#A855F7"],
             ["Pivots (PP/R1/S1)", showPivots, () => setShowPivots((v) => !v), "#FB7185"],
             ["ML 30D Cone", showMlCone, () => setShowMlCone((v) => !v), "#F59E0B"],
           ] as const
@@ -1346,6 +1461,15 @@ export function InteractivePriceChart({
           )}
           {showEmaCross && chart.ema26Path && (
             <path d={chart.ema26Path} fill="none" stroke="#FB7185" strokeWidth="1.2" />
+          )}
+          {showVwap && chart.vwapPath && (
+            <path
+              d={chart.vwapPath}
+              fill="none"
+              stroke="#A855F7"
+              strokeWidth="1.6"
+              strokeDasharray="5 2"
+            />
           )}
 
           {/* User Drawn Horizontal Price Lines */}
@@ -2536,6 +2660,7 @@ export function TerminalQuickInspectorCard({
   onTabChange,
   tradePlan,
   onTradePlanChange,
+  liveEvent,
 }: {
   data: StockDetailPayload;
   saved: boolean;
@@ -2544,6 +2669,7 @@ export function TerminalQuickInspectorCard({
   onTabChange?: (tab: DockTab) => void;
   tradePlan?: ControlledTradePlan;
   onTradePlanChange?: (next: ControlledTradePlan) => void;
+  liveEvent?: LiveMarketStreamEvent | null;
 }) {
   const [internalTab, setInternalTab] = useState<DockTab>("signals");
   const tab = activeTab ?? internalTab;
@@ -2777,6 +2903,72 @@ export function TerminalQuickInspectorCard({
         </div>
       ) : tab === "forecast" ? (
         <div className="flex flex-col gap-3 text-[12.5px]">
+          {liveEvent && liveEvent.tick.symbol === quote.symbol && (() => {
+            const intra = liveEvent.intradayPrediction;
+            const h15 = intra.horizons.find((h) => h.horizonMinutes === 15);
+            const h60 = intra.horizons.find((h) => h.horizonMinutes === 60);
+            return (
+              <div className="p-3 rounded-xl bg-[#0B0F14] border border-[#34D399]/40 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[10.5px] font-bold uppercase text-[#34D399]">
+                    LIVE INTRADAY ({intra.regime})
+                  </span>
+                  <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-[#171F2B] text-[#22D3EE]">
+                    {intra.intradayBias}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono">
+                  <div className="p-1.5 rounded bg-[#121821]">
+                    <div className="text-[9.5px] text-[#94A3B8]">VWAP</div>
+                    <div className="text-[#A855F7] font-bold">
+                      {formatCurrency(intra.vwap, quote.currency)}
+                    </div>
+                    <div className="text-[9.5px] text-[#94A3B8]">
+                      {formatSignedPct(intra.vwapDistancePct)}
+                    </div>
+                  </div>
+                  <div className="p-1.5 rounded bg-[#121821]">
+                    <div className="text-[9.5px] text-[#94A3B8]">15M ORB</div>
+                    <div className="text-[#F1F5F9] font-bold truncate">
+                      {intra.orbHigh != null ? formatCurrency(intra.orbHigh, quote.currency) : "N/A"}
+                    </div>
+                    <div className="text-[9.5px] text-[#22D3EE] truncate">
+                      {intra.orbState}
+                    </div>
+                  </div>
+                  <div className="p-1.5 rounded bg-[#121821]">
+                    <div className="text-[9.5px] text-[#94A3B8]">VOL SURGE</div>
+                    <div className="text-[#F59E0B] font-bold">
+                      {intra.volumeSurgeRatio.toFixed(2)}x
+                    </div>
+                    <div className="text-[9.5px] text-[#94A3B8]">
+                      Z {intra.vwapZScore.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+                {(h15 || h60) && (
+                  <div className="flex flex-col gap-1.5 pt-1 border-t border-[#273244]/70 font-mono text-[11px]">
+                    {h15 && h15.confidence !== "insufficient" && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#94A3B8]">15m Target ({h15.probabilityUpPct}% Up)</span>
+                        <span className="text-[#F1F5F9] font-bold">
+                          {formatCurrency(h15.basePrice, quote.currency)} ({formatSignedPct(h15.baseReturnPct)})
+                        </span>
+                      </div>
+                    )}
+                    {h60 && h60.confidence !== "insufficient" && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-[#94A3B8]">60m Range ({h60.probabilityUpPct}% Up)</span>
+                        <span className="text-[#F59E0B] font-bold">
+                          {formatCurrency(h60.bearPrice, quote.currency)} – {formatCurrency(h60.bullPrice, quote.currency)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {h30 && h30.confidence !== "insufficient" ? (
             <>
               <div className="p-3 rounded-xl bg-[#171F2B] border border-[#273244] flex flex-col gap-2">

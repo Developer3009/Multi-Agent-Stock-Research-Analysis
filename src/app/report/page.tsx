@@ -33,6 +33,7 @@ import { useStockMind } from "@/context/StockMindContext";
 import { formatCurrency } from "@/lib/format";
 import { buildReportMarkdown } from "@/lib/markdown-report";
 import type {
+  LiveMarketStreamEvent,
   SearchResultItem,
   StageRunRecord,
   StockDetailPayload,
@@ -86,6 +87,13 @@ function ReportContent() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [dockVisible, setDockVisible] = useState(true);
   const [dockTab, setDockTab] = useState<DockTab>("signals");
+  const [liveEnabled, setLiveEnabled] = useState(false);
+  const [liveStatus, setLiveStatus] = useState<
+    "off" | "connecting" | "streaming" | "reconnecting"
+  >("off");
+  const [liveEvent, setLiveEvent] = useState<LiveMarketStreamEvent | null>(
+    null
+  );
   const [tradePlan, setTradePlan] = useState<{
     symbol: string;
     entry: number;
@@ -226,6 +234,53 @@ function ReportContent() {
     if (data) {
       loadReport(data.quote.symbol, true, tf);
     }
+  };
+
+  const activeLiveSymbol = data?.quote.symbol ?? null;
+
+  useEffect(() => {
+    if (!liveEnabled || !activeLiveSymbol) {
+      setLiveStatus("off");
+      return;
+    }
+
+    setLiveStatus("connecting");
+    const streamUrl = `/api/v1/stocks/${encodeURIComponent(
+      activeLiveSymbol
+    )}/stream?mode=${providerMode}`;
+    const es = new EventSource(streamUrl);
+
+    es.addEventListener("tick", (evt) => {
+      try {
+        const parsed = JSON.parse((evt as MessageEvent).data) as LiveMarketStreamEvent;
+        setLiveEvent(parsed);
+        setLiveStatus("streaming");
+      } catch {
+        // ignore malformed frame
+      }
+    });
+
+    es.onerror = () => {
+      setLiveStatus((prev) => (prev === "off" ? "off" : "reconnecting"));
+    };
+
+    return () => {
+      es.close();
+    };
+  }, [activeLiveSymbol, liveEnabled, providerMode]);
+
+  const handleToggleLive = () => {
+    setLiveEnabled((prev) => {
+      const next = !prev;
+      if (next && timeframe !== "1D") {
+        handleTimeframeChange("1D");
+      }
+      if (!next) {
+        setLiveStatus("off");
+        setLiveEvent(null);
+      }
+      return next;
+    });
   };
 
   const saved = data ? isWatchlisted(data.quote.symbol) : false;
@@ -549,6 +604,10 @@ function ReportContent() {
                 timeframe={timeframe}
                 onTimeframeChange={handleTimeframeChange}
                 loading={loading}
+                liveEnabled={liveEnabled}
+                onToggleLive={handleToggleLive}
+                liveEvent={liveEvent}
+                liveStatus={liveStatus}
               />
               <PerformanceRangeCard data={data} />
               <TraderPredictionToolkitCard
@@ -581,6 +640,7 @@ function ReportContent() {
                 onTabChange={setDockTab}
                 tradePlan={tradePlan}
                 onTradePlanChange={setTradePlan}
+                liveEvent={liveEvent}
               />
             )}
           </div>

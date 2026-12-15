@@ -305,3 +305,62 @@ export interface ProviderStatus {
   databaseKind?: "postgres" | "sqlite";
   redisStatus?: "connected" | "disabled" | "unavailable";
 }
+
+export interface LiveTickSnapshot {
+  symbol: string;
+  price: number;
+  previousClose: number;
+  change: number;
+  changePercent: number;
+  volume: number;
+  timestamp: string;
+  feedSource: "redis-ws" | "yahoo-live" | "simulated-tick";
+  latencyMs?: number;
+  marketOpen: boolean;
+  marketSessionLabel: string;
+}
+
+export interface IntradayHorizonPrediction {
+  horizonMinutes: number;
+  label: string;
+  bearPrice: number;
+  basePrice: number;
+  bullPrice: number;
+  bearReturnPct: number;
+  baseReturnPct: number;
+  bullReturnPct: number;
+  probabilityUpPct: number;
+  sampleCount: number;
+  confidence: "high" | "medium" | "low" | "insufficient";
+}
+
+export interface IntradaySessionPrediction {
+  modelName: string;
+  generatedAt: string;
+  currentPrice: number;
+  vwap: number;
+  vwapUpper1: number;
+  vwapLower1: number;
+  vwapDistancePct: number;
+  vwapZScore: number;
+  orbHigh: number | null;
+  orbLow: number | null;
+  orbState: "Above ORB High" | "Below ORB Low" | "Inside ORB" | "Unavailable";
+  volumeSurgeRatio: number;
+  intradayBias: SignalBias;
+  regime:
+    | "Trend Expansion"
+    | "VWAP Mean-Reversion"
+    | "High-Vol Breakout"
+    | "Consolidation";
+  horizons: IntradayHorizonPrediction[];
+  disclaimer: string;
+}
+
+export interface LiveMarketStreamEvent {
+  tick: LiveTickSnapshot;
+  bars: OHLCVBar[];
+  vwapSeries: (number | null)[];
+  intradayPrediction: IntradaySessionPrediction;
+  exchangeTimeLabel: string;
+}

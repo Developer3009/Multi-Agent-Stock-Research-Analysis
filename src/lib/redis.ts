@@ -1,8 +1,10 @@
 import Redis from "ioredis";
+import type { LiveTickSnapshot } from "@/types/stock";
 
 const globalForRedis = globalThis as unknown as {
   __stockMindRedis?: Redis;
   __stockMindRedisUrl?: string;
+  __liveTickMemoryFallback?: Map<string, { tick: LiveTickSnapshot; expiresAt: number }>;
 };
 
 function resolveRedisUrl(): string | null {
@@ -239,4 +241,43 @@ export async function isSessionRevokedInRedis(sid: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+function getTickFallbackMap() {
+  if (!globalForRedis.__liveTickMemoryFallback) {
+    globalForRedis.__liveTickMemoryFallback = new Map();
+  }
+  return globalForRedis.__liveTickMemoryFallback;
+}
+
+export async function publishLiveTickSnapshot(
+  tick: LiveTickSnapshot,
+  ttlSeconds = 15
+): Promise<void> {
+  const upper = tick.symbol.trim().toUpperCase();
+  const safeTtl = Math.max(5, Math.min(120, Math.round(ttlSeconds)));
+  getTickFallbackMap().set(upper, {
+    tick,
+    expiresAt: Date.now() + safeTtl * 1000,
+  });
+  await setRedisJson(`stockmind:live:tick:${upper}`, tick, safeTtl);
+}
+
+export async function getLiveTickSnapshot(
+  symbol: string
+): Promise<LiveTickSnapshot | null> {
+  const upper = symbol.trim().toUpperCase();
+  const fromRedis = await getRedisJson<LiveTickSnapshot>(
+    `stockmind:live:tick:${upper}`
+  );
+  if (fromRedis) return fromRedis;
+
+  const mem = getTickFallbackMap().get(upper);
+  if (mem && mem.expiresAt > Date.now()) {
+    return mem.tick;
+  }
+  if (mem) {
+    getTickFallbackMap().delete(upper);
+  }
+  return null;
 }

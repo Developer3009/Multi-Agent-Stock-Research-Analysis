@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "watch:agents": "mkdir -p .data && touch .data/agent-activity.log && tail -n 50 -f .data/agent-activity.log"
+    "watch:agents": "mkdir -p .data && touch .data/agent-activity.log && tail -n 50 -f .data/agent-activity.log",
+    "worker:live": "node workers/live-market-worker.mjs"
   },
   "dependencies": {
     "@types/pg": "^8.23.1",

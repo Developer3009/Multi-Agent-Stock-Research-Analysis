@@ -149,26 +149,34 @@ interface YahooChartResponse {
   };
 }
 
-async function fetchYahooStock(
+async function fetchYahooRawChart(
   symbol: string,
-  timeframe: Timeframe
+  range: string,
+  interval: string,
+  noStore = false
 ): Promise<{
-  quote: StockQuote;
   bars: OHLCVBar[];
-  fundamentals: StockFundamentals;
-  news: NewsItem[];
+  price: number;
+  previousClose: number;
+  change: number;
+  changePercent: number;
+  meta: NonNullable<NonNullable<YahooChartResponse["chart"]>["result"]>[number]["meta"] & {};
 } | null> {
-  const { range, interval } = yahooParamsForTimeframe(timeframe);
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
     symbol
   )}?range=${range}&interval=${interval}&includePrePost=false`;
 
   try {
-    const res = await fetch(url, {
-      headers: YAHOO_HEADERS,
-      signal: AbortSignal.timeout(4500),
-      next: { revalidate: 60 },
-    });
+    const res = await fetch(
+      url,
+      noStore
+        ? { headers: YAHOO_HEADERS, signal: AbortSignal.timeout(4000), cache: "no-store" }
+        : {
+            headers: YAHOO_HEADERS,
+            signal: AbortSignal.timeout(4500),
+            next: { revalidate: 60 },
+          }
+    );
     if (!res.ok) return null;
 
     const payload = (await res.json()) as YahooChartResponse;
@@ -214,7 +222,6 @@ async function fetchYahooStock(
 
     if (bars.length < 5) return null;
 
-    const seedProfile = getSeedProfile(symbol);
     const latestBar = bars[bars.length - 1];
     const prevBar = bars[bars.length - 2] ?? latestBar;
     const price = meta.regularMarketPrice ?? latestBar.close;
@@ -226,64 +233,158 @@ async function fetchYahooStock(
         ? Math.round((change / previousClose) * 10000) / 100
         : 0;
 
-    const highs = bars.map((b) => b.high);
-    const lows = bars.map((b) => b.low);
-    const avgVol =
-      bars.reduce((acc, b) => acc + b.volume, 0) / Math.max(1, bars.length);
-
-    const upperSymbol = (meta.symbol ?? symbol).toUpperCase();
-    const rawExch = (
-      meta.exchangeName ??
-      meta.fullExchangeName ??
-      seedProfile.exchange
-    ).toUpperCase();
-    const normalizedExchange =
-      rawExch === "NSI" || upperSymbol.endsWith(".NS")
-        ? "NSE"
-        : rawExch === "BOM" || rawExch === "BSE" || upperSymbol.endsWith(".BO")
-          ? "BSE"
-          : rawExch === "NMS" || rawExch === "NGM"
-            ? "NASDAQ"
-            : rawExch === "NYQ"
-              ? "NYSE"
-              : meta.fullExchangeName ?? meta.exchangeName ?? seedProfile.exchange;
-    const resolvedCurrency = meta.currency?.trim()
-      ? normalizeCurrencyCode(meta.currency, upperSymbol)
-      : normalizeCurrencyCode(seedProfile.currency, upperSymbol);
-
-    const quote: StockQuote = {
-      symbol: upperSymbol,
-      name: meta.longName ?? meta.shortName ?? seedProfile.name,
-      exchange: normalizedExchange,
-      currency: resolvedCurrency,
-      sector: seedProfile.sector,
-      industry: seedProfile.industry,
+    return {
+      bars,
       price: Math.round(price * 100) / 100,
       previousClose: Math.round(previousClose * 100) / 100,
       change,
       changePercent,
-      open: latestBar.open,
-      dayHigh: meta.regularMarketDayHigh ?? latestBar.high,
-      dayLow: meta.regularMarketDayLow ?? latestBar.low,
-      volume: meta.regularMarketVolume ?? latestBar.volume,
-      avgVolume: Math.round(avgVol) || seedProfile.avgVolume,
-      marketCap: seedProfile.marketCap,
-      high52W: meta.fiftyTwoWeekHigh ?? Math.max(...highs),
-      low52W: meta.fiftyTwoWeekLow ?? Math.min(...lows),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const news = await fetchYahooNews(symbol, seedProfile.symbol);
-
-    return {
-      quote,
-      bars,
-      fundamentals: seedProfile.fundamentals,
-      news: news.length > 0 ? news : buildSimulatedNews(seedProfile),
+      meta,
     };
   } catch {
     return null;
   }
+}
+
+async function fetchYahooStock(
+  symbol: string,
+  timeframe: Timeframe
+): Promise<{
+  quote: StockQuote;
+  bars: OHLCVBar[];
+  fundamentals: StockFundamentals;
+  news: NewsItem[];
+} | null> {
+  const { range, interval } = yahooParamsForTimeframe(timeframe);
+  const parsed = await fetchYahooRawChart(symbol, range, interval, false);
+  if (!parsed) return null;
+
+  const { bars, price, previousClose, change, changePercent, meta } = parsed;
+  const seedProfile = getSeedProfile(symbol);
+  const latestBar = bars[bars.length - 1];
+  const highs = bars.map((b) => b.high);
+  const lows = bars.map((b) => b.low);
+  const avgVol =
+    bars.reduce((acc, b) => acc + b.volume, 0) / Math.max(1, bars.length);
+
+  const upperSymbol = (meta.symbol ?? symbol).toUpperCase();
+  const rawExch = (
+    meta.exchangeName ??
+    meta.fullExchangeName ??
+    seedProfile.exchange
+  ).toUpperCase();
+  const normalizedExchange =
+    rawExch === "NSI" || upperSymbol.endsWith(".NS")
+      ? "NSE"
+      : rawExch === "BOM" || rawExch === "BSE" || upperSymbol.endsWith(".BO")
+        ? "BSE"
+        : rawExch === "NMS" || rawExch === "NGM"
+          ? "NASDAQ"
+          : rawExch === "NYQ"
+            ? "NYSE"
+            : meta.fullExchangeName ?? meta.exchangeName ?? seedProfile.exchange;
+  const resolvedCurrency = meta.currency?.trim()
+    ? normalizeCurrencyCode(meta.currency, upperSymbol)
+    : normalizeCurrencyCode(seedProfile.currency, upperSymbol);
+
+  const quote: StockQuote = {
+    symbol: upperSymbol,
+    name: meta.longName ?? meta.shortName ?? seedProfile.name,
+    exchange: normalizedExchange,
+    currency: resolvedCurrency,
+    sector: seedProfile.sector,
+    industry: seedProfile.industry,
+    price,
+    previousClose,
+    change,
+    changePercent,
+    open: latestBar.open,
+    dayHigh: meta.regularMarketDayHigh ?? latestBar.high,
+    dayLow: meta.regularMarketDayLow ?? latestBar.low,
+    volume: meta.regularMarketVolume ?? latestBar.volume,
+    avgVolume: Math.round(avgVol) || seedProfile.avgVolume,
+    marketCap: seedProfile.marketCap,
+    high52W: meta.fiftyTwoWeekHigh ?? Math.max(...highs),
+    low52W: meta.fiftyTwoWeekLow ?? Math.min(...lows),
+    updatedAt: new Date().toISOString(),
+  };
+
+  const news = await fetchYahooNews(symbol, seedProfile.symbol);
+
+  return {
+    quote,
+    bars,
+    fundamentals: seedProfile.fundamentals,
+    news: news.length > 0 ? news : buildSimulatedNews(seedProfile),
+  };
+}
+
+/**
+ * Fetches uncached 1-minute intraday session bars and quote for live SSE streaming.
+ * Falls back cleanly to deterministic simulated 1m intraday bars when `mode === "simulated"`
+ * or live feeds are unreachable.
+ */
+export async function fetchLiveIntradaySessionData(
+  symbol: string,
+  mode: ProviderMode = "auto"
+): Promise<{
+  symbol: string;
+  bars: OHLCVBar[];
+  price: number;
+  previousClose: number;
+  change: number;
+  changePercent: number;
+  volume: number;
+  feedSource: "yahoo-live" | "simulated-tick";
+}> {
+  const upper = symbol.trim().toUpperCase();
+  if (mode !== "simulated") {
+    const live1m = await fetchYahooRawChart(upper, "1d", "1m", true);
+    if (live1m) {
+      const last = live1m.bars[live1m.bars.length - 1];
+      return {
+        symbol: upper,
+        bars: live1m.bars.slice(-180),
+        price: live1m.price,
+        previousClose: live1m.previousClose,
+        change: live1m.change,
+        changePercent: live1m.changePercent,
+        volume: live1m.meta.regularMarketVolume ?? last.volume,
+        feedSource: "yahoo-live",
+      };
+    }
+  }
+
+  const seedProfile = getSeedProfile(upper);
+  const simBars = generateSimulatedBars(upper, "1D");
+  const last = simBars[simBars.length - 1];
+  const prevClose = simBars[0]?.open ?? last.open;
+  const microJitter = ((Date.now() % 17) - 8) * 0.00018;
+  const tickPrice = Math.round(last.close * (1 + microJitter) * 100) / 100;
+  const updatedBars = simBars.map((b, i) =>
+    i === simBars.length - 1
+      ? {
+          ...b,
+          close: tickPrice,
+          high: Math.max(b.high, tickPrice),
+          low: Math.min(b.low, tickPrice),
+        }
+      : b
+  );
+  const change = Math.round((tickPrice - prevClose) * 100) / 100;
+  const changePercent =
+    prevClose > 0 ? Math.round((change / prevClose) * 10000) / 100 : 0;
+
+  return {
+    symbol: seedProfile.symbol,
+    bars: updatedBars,
+    price: tickPrice,
+    previousClose: prevClose,
+    change,
+    changePercent,
+    volume: updatedBars.reduce((s, b) => s + b.volume, 0),
+    feedSource: "simulated-tick",
+  };
 }
 
 async function fetchYahooNews(
