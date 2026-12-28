@@ -171,7 +171,83 @@ export const LITERACY_TOPICS: LiteracyTopic[] = [
     howToRead: "Allows apples-to-apples comparisons across multi-year revenue or earnings histories.",
     caveat: "Masks intermediate volatility and cannot be computed cleanly when the starting value is zero or negative.",
   },
+  {
+    id: "adx",
+    term: "ADX-14 (Average Directional Index)",
+    aliases: ["adx", "adx-14", "trend strength"],
+    category: "technical",
+    shortDefinition: "Wilder's trend-strength gauge (0–100) paired with +DI and -DI directional lines.",
+    howToRead: "Above 25 signals a strong active trend; below 20 indicates a sideways, range-bound, or choppy market.",
+    caveat: "ADX measures trend strength only — not direction. Check +DI vs -DI or price slope for direction.",
+  },
+  {
+    id: "stochastic",
+    term: "Stochastic Oscillator (14, 3)",
+    aliases: ["stochastic", "%k", "%d"],
+    category: "technical",
+    shortDefinition: "Compares a stock's closing price to its high–low range over the past 14 bars (%K smoothed by 3-bar %D).",
+    howToRead: "Above 80 reflects stretched upward momentum (overbought); below 20 reflects depressed momentum (oversold).",
+    caveat: "In strong uptrends, Stochastic can hover above 80 for extended runs without immediately reversing.",
+  },
+  {
+    id: "obv",
+    term: "OBV (On-Balance Volume)",
+    aliases: ["obv", "on-balance volume", "on balance volume"],
+    category: "technical",
+    shortDefinition: "Cumulative running total that adds volume on up-close sessions and subtracts volume on down-close sessions.",
+    howToRead: "Rising OBV alongside rising price confirms accumulation; falling OBV warns of distribution underneath the move.",
+    caveat: "Absolute OBV numbers don't matter — focus on the slope and divergences vs. price.",
+  },
+  {
+    id: "poc",
+    term: "Volume Profile POC (Point of Control)",
+    aliases: ["poc", "point of control", "volume profile", "value area"],
+    category: "technical",
+    shortDefinition: "The exact price zone where the highest share of volume traded over the recent 120-bar window.",
+    howToRead: "Acts as a fair-value magnet during consolidation and a key support/resistance pivot after breakouts.",
+    caveat: "Derived from OHLCV price-bin distribution rather than exchange-level order-by-order depth.",
+  },
+  {
+    id: "reverse_dcf",
+    term: "Reverse-DCF (Implied Growth)",
+    aliases: ["reverse dcf", "reverse-dcf", "implied growth"],
+    category: "valuation",
+    shortDefinition: "Flips a DCF model around: solves for the 5-year FCF growth rate required to justify today's live share price.",
+    howToRead: "Compare implied growth vs. actual historical growth to see whether optimism or skepticism is already priced in.",
+    caveat: "Sensitive to the chosen WACC and terminal growth rate; inspect alongside the DCF sensitivity matrix.",
+  },
+  {
+    id: "beta",
+    term: "Beta",
+    aliases: ["beta"],
+    category: "risk",
+    shortDefinition: "Measures how strongly a stock historically moves relative to the broader benchmark index.",
+    howToRead: "Beta of 1.2 moves ~20% more than the market in either direction; below 1.0 indicates lower sensitivity.",
+    caveat: "Historical beta shifts over time and does not protect against company-specific shocks.",
+  },
+  {
+    id: "free_cash_flow",
+    term: "Free Cash Flow (FCF)",
+    aliases: ["fcf", "free cash flow"],
+    category: "fundamental",
+    shortDefinition: "Operating cash flow minus capital expenditures — the actual cash left for debt reduction, buybacks, or growth.",
+    howToRead: "Consistent positive FCF supports durable balance sheets and self-funded expansion.",
+    caveat: "High-growth companies investing heavily in capacity may temporarily show lower FCF despite strong demand.",
+  },
+  {
+    id: "composite_score",
+    term: "Composite Research Score",
+    aliases: ["composite score", "overall score"],
+    category: "ml_stats",
+    shortDefinition: "Blended 0–100 summary synthesizing fundamental quality, technical trend posture, and headline sentiment.",
+    howToRead: "Use as a structured starting compass — always inspect disagreements between agents before drawing conclusions.",
+    caveat: "Educational summary score only; not a buy/sell rating or expected return guarantee.",
+  },
 ];
+
+export function getLiteracyTopicById(id: string): LiteracyTopic | null {
+  return LITERACY_TOPICS.find((t) => t.id === id) ?? null;
+}
 
 export function findLiteracyTopic(query: string): LiteracyTopic | null {
   const lower = query.toLowerCase();

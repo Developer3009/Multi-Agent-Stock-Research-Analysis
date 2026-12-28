@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildQuantAnalysis, scoreFundamentals, summarizeSentiment } from "@/lib/analysis";
+import { getLiteracyTopicById, LITERACY_TOPICS } from "@/lib/education";
 import {
   computeADX,
   computeIndicators,
@@ -116,5 +117,31 @@ describe("6-Pillar Trader Toolkit (Stochastic, ADX, OBV, Volume Profile, Macro, 
     expect(playbook.bullish.triggers.length).toBe(3);
     expect(playbook.sideways.triggers.length).toBe(3);
     expect(playbook.bearish.triggers.length).toBe(3);
+  });
+
+  it("exposes all inline literacy tooltip topics used across the 4-tab report UI", () => {
+    expect(LITERACY_TOPICS.length).toBeGreaterThanOrEqual(25);
+    const requiredIds = [
+      "composite_score",
+      "pe_ratio",
+      "rsi",
+      "max_drawdown",
+      "dcf",
+      "wacc",
+      "terminal_growth",
+      "free_cash_flow",
+      "reverse_dcf",
+      "adx",
+      "stochastic",
+      "obv",
+      "poc",
+      "z_score",
+      "beta",
+    ];
+    for (const id of requiredIds) {
+      const topic = getLiteracyTopicById(id);
+      expect(topic).not.toBeNull();
+      expect(topic!.shortDefinition.length).toBeGreaterThan(15);
+    }
   });
 });
