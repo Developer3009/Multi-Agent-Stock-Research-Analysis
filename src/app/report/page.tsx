@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { WorkspaceShell } from "@/components/AppShell";
 import { IntelligenceValuationPanel } from "@/components/IntelligenceValuationPanel";
+import { SixPillarTraderPanel } from "@/components/SixPillarTraderPanel";
 import {
   AboutAndPeersCard,
   type DockTab,
@@ -766,6 +767,8 @@ function ReportContent() {
           <MlForecastCard data={data} />
 
           <IntelligenceValuationPanel data={data} />
+
+          <SixPillarTraderPanel data={data} />
 
           {/* Risk & Agent Disagreements + Verified Sources */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">

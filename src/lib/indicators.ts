@@ -328,6 +328,248 @@ export function computeATR(bars: OHLCVBar[], period = 14): (number | null)[] {
   return result;
 }
 
+export interface StochasticResult {
+  k: (number | null)[];
+  d: (number | null)[];
+}
+
+/**
+ * Stochastic Oscillator (%K, %D): momentum position relative to recent high-low range.
+ */
+export function computeStochastic(
+  bars: OHLCVBar[],
+  kPeriod = 14,
+  dPeriod = 3
+): StochasticResult {
+  const k: (number | null)[] = new Array(bars.length).fill(null);
+  for (let i = kPeriod - 1; i < bars.length; i++) {
+    let highest = -Infinity;
+    let lowest = Infinity;
+    for (let j = i - kPeriod + 1; j <= i; j++) {
+      if (bars[j].high > highest) highest = bars[j].high;
+      if (bars[j].low < lowest) lowest = bars[j].low;
+    }
+    const span = highest - lowest;
+    k[i] = span > 0 ? round4(((bars[i].close - lowest) / span) * 100) : 50;
+  }
+
+  const d: (number | null)[] = new Array(bars.length).fill(null);
+  for (let i = kPeriod - 1 + dPeriod - 1; i < bars.length; i++) {
+    let sum = 0;
+    let valid = true;
+    for (let j = i - dPeriod + 1; j <= i; j++) {
+      if (k[j] === null) {
+        valid = false;
+        break;
+      }
+      sum += k[j]!;
+    }
+    if (valid) d[i] = round4(sum / dPeriod);
+  }
+
+  return { k, d };
+}
+
+/**
+ * On-Balance Volume (OBV): cumulative volume flow confirming price moves.
+ */
+export function computeOBV(bars: OHLCVBar[]): number[] {
+  if (bars.length === 0) return [];
+  const obv: number[] = [0];
+  for (let i = 1; i < bars.length; i++) {
+    const prev = bars[i - 1].close;
+    const curr = bars[i].close;
+    const vol = Math.max(0, bars[i].volume || 0);
+    if (curr > prev) obv.push(obv[i - 1] + vol);
+    else if (curr < prev) obv.push(obv[i - 1] - vol);
+    else obv.push(obv[i - 1]);
+  }
+  return obv;
+}
+
+export interface AdxResult {
+  adx: (number | null)[];
+  plusDi: (number | null)[];
+  minusDi: (number | null)[];
+}
+
+/**
+ * Wilder's ADX-14 (Average Directional Index) measuring trend strength
+ * (>25 trending, <20 sideways/range-bound) alongside +DI and -DI.
+ */
+export function computeADX(bars: OHLCVBar[], period = 14): AdxResult {
+  const n = bars.length;
+  const adx: (number | null)[] = new Array(n).fill(null);
+  const plusDi: (number | null)[] = new Array(n).fill(null);
+  const minusDi: (number | null)[] = new Array(n).fill(null);
+  if (n <= period * 2) return { adx, plusDi, minusDi };
+
+  const tr: number[] = new Array(n).fill(0);
+  const plusDm: number[] = new Array(n).fill(0);
+  const minusDm: number[] = new Array(n).fill(0);
+
+  for (let i = 1; i < n; i++) {
+    const upMove = bars[i].high - bars[i - 1].high;
+    const downMove = bars[i - 1].low - bars[i].low;
+    plusDm[i] = upMove > downMove && upMove > 0 ? upMove : 0;
+    minusDm[i] = downMove > upMove && downMove > 0 ? downMove : 0;
+    const hl = bars[i].high - bars[i].low;
+    const hc = Math.abs(bars[i].high - bars[i - 1].close);
+    const lc = Math.abs(bars[i].low - bars[i - 1].close);
+    tr[i] = Math.max(hl, hc, lc);
+  }
+
+  let smoothTr = 0;
+  let smoothPlusDm = 0;
+  let smoothMinusDm = 0;
+  for (let i = 1; i <= period; i++) {
+    smoothTr += tr[i];
+    smoothPlusDm += plusDm[i];
+    smoothMinusDm += minusDm[i];
+  }
+
+  const dxValues: number[] = [];
+  for (let i = period; i < n; i++) {
+    if (i > period) {
+      smoothTr = smoothTr - smoothTr / period + tr[i];
+      smoothPlusDm = smoothPlusDm - smoothPlusDm / period + plusDm[i];
+      smoothMinusDm = smoothMinusDm - smoothMinusDm / period + minusDm[i];
+    }
+    const pdi = smoothTr > 0 ? (100 * smoothPlusDm) / smoothTr : 0;
+    const mdi = smoothTr > 0 ? (100 * smoothMinusDm) / smoothTr : 0;
+    plusDi[i] = round4(pdi);
+    minusDi[i] = round4(mdi);
+    const denom = pdi + mdi;
+    const dx = denom > 0 ? (100 * Math.abs(pdi - mdi)) / denom : 0;
+    dxValues.push(dx);
+
+    if (dxValues.length === period) {
+      const initAdx = dxValues.reduce((a, b) => a + b, 0) / period;
+      adx[i] = round4(initAdx);
+    } else if (dxValues.length > period) {
+      const prevAdx = adx[i - 1] ?? dx;
+      adx[i] = round4((prevAdx * (period - 1) + dx) / period);
+    }
+  }
+
+  return { adx, plusDi, minusDi };
+}
+
+export interface VolumeProfileBin {
+  priceLow: number;
+  priceHigh: number;
+  priceMid: number;
+  volume: number;
+  sharePct: number;
+  isPoc: boolean;
+}
+
+export interface VolumeProfileResult {
+  pocPrice: number | null;
+  valueAreaLow: number | null;
+  valueAreaHigh: number | null;
+  totalVolume: number;
+  bins: VolumeProfileBin[];
+}
+
+/**
+ * Volume Profile (Volume-by-Price) highlighting Point of Control (POC)
+ * and approximate 70% Value Area where institutional activity concentrated.
+ */
+export function computeVolumeProfile(
+  bars: OHLCVBar[],
+  numBins = 12
+): VolumeProfileResult {
+  if (bars.length === 0 || numBins < 3) {
+    return {
+      pocPrice: null,
+      valueAreaLow: null,
+      valueAreaHigh: null,
+      totalVolume: 0,
+      bins: [],
+    };
+  }
+
+  const windowBars = bars.slice(-120);
+  let minP = Infinity;
+  let maxP = -Infinity;
+  let totalVolume = 0;
+
+  for (const b of windowBars) {
+    if (b.low < minP) minP = b.low;
+    if (b.high > maxP) maxP = b.high;
+    totalVolume += Math.max(0, b.volume || 0);
+  }
+
+  if (!Number.isFinite(minP) || !Number.isFinite(maxP) || maxP <= minP || totalVolume <= 0) {
+    return {
+      pocPrice: null,
+      valueAreaLow: null,
+      valueAreaHigh: null,
+      totalVolume: 0,
+      bins: [],
+    };
+  }
+
+  const step = (maxP - minP) / numBins;
+  const volBuckets = new Array<number>(numBins).fill(0);
+
+  for (const b of windowBars) {
+    const typical = (b.high + b.low + b.close) / 3;
+    const idx = Math.min(numBins - 1, Math.max(0, Math.floor((typical - minP) / step)));
+    volBuckets[idx] += Math.max(0, b.volume || 0);
+  }
+
+  let pocIdx = 0;
+  let pocVol = -1;
+  for (let i = 0; i < numBins; i++) {
+    if (volBuckets[i] > pocVol) {
+      pocVol = volBuckets[i];
+      pocIdx = i;
+    }
+  }
+
+  // Approximate 70% Value Area expanding outward from POC
+  let covered = volBuckets[pocIdx];
+  let lo = pocIdx;
+  let hi = pocIdx;
+  const target = totalVolume * 0.7;
+  while (covered < target && (lo > 0 || hi < numBins - 1)) {
+    const leftVol = lo > 0 ? volBuckets[lo - 1] : -1;
+    const rightVol = hi < numBins - 1 ? volBuckets[hi + 1] : -1;
+    if (rightVol >= leftVol && hi < numBins - 1) {
+      hi += 1;
+      covered += volBuckets[hi];
+    } else if (lo > 0) {
+      lo -= 1;
+      covered += volBuckets[lo];
+    } else {
+      break;
+    }
+  }
+
+  const bins: VolumeProfileBin[] = volBuckets.map((vol, i) => {
+    const priceLow = round4(minP + i * step);
+    const priceHigh = round4(minP + (i + 1) * step);
+    return {
+      priceLow,
+      priceHigh,
+      priceMid: round4((priceLow + priceHigh) / 2),
+      volume: Math.round(vol),
+      sharePct: Number(((vol / totalVolume) * 100).toFixed(1)),
+      isPoc: i === pocIdx,
+    };
+  });
+
+  return {
+    pocPrice: bins[pocIdx].priceMid,
+    valueAreaLow: bins[lo].priceLow,
+    valueAreaHigh: bins[hi].priceHigh,
+    totalVolume: Math.round(totalVolume),
+    bins,
+  };
+}
+
 export function computeIndicators(bars: OHLCVBar[]): IndicatorSeries {
   const closes = bars.map((b) => b.close);
   const { macd, signal, histogram } = computeMACD(closes, 12, 26, 9);

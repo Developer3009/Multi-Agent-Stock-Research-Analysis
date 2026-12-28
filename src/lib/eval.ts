@@ -2,7 +2,23 @@ import { analyzeCrossAgentCoordination, planResearchAgents } from "@/lib/agents/
 import { validateEvidenceIds } from "@/lib/agents/orchestrator";
 import { answerCopilotQuestion } from "@/lib/assistant";
 import { formatCurrency, formatMarketCap } from "@/lib/format";
-import { computeIndicators, computeRiskMetrics, computeSMA, summarizeTechnicals } from "@/lib/indicators";
+import {
+  computeADX,
+  computeIndicators,
+  computeOBV,
+  computeRiskMetrics,
+  computeSMA,
+  computeStochastic,
+  computeVolumeProfile,
+  summarizeTechnicals,
+} from "@/lib/indicators";
+import { classifyMacroRegime } from "@/lib/market-data/macro";
+import {
+  buildThreeScenarioPlaybook,
+  computeAdvancedIndicators,
+  computePersonaConsensus,
+  computeReverseDcf,
+} from "@/lib/trader-playbook";
 import { detectAnomalies, diffResearchReports, runScenarioSimulation } from "@/lib/intelligence";
 import { buildSimulatedNews, buildSimulatedQuote, generateSimulatedBars, getSeedProfile } from "@/lib/market-data/mock-data";
 import { buildQuantAnalysis, scoreFundamentals, summarizeSentiment } from "@/lib/analysis";
@@ -301,6 +317,38 @@ export async function runEvaluationHarness(): Promise<EvalHarnessReport> {
       formatCurrency(2500, "INR").includes("₹") &&
       formatMarketCap(1e12, "INR").includes("Cr");
     return { passed: ok, detail: `bytes=${pdfBuf.length}, hasEOF=${text.includes("%%EOF")}` };
+  });
+
+  await check("trader-six-pillar-ablation", "math", "Stochastic, OBV, ADX, Volume Profile, Reverse-DCF, Macro & 3-Scenario Playbook", () => {
+    const stoch = computeStochastic(sampleMsft.bars, 14, 3);
+    const obv = computeOBV(sampleMsft.bars);
+    const adx = computeADX(sampleMsft.bars, 14);
+    const vp = computeVolumeProfile(sampleMsft.bars, 10);
+    const adv = computeAdvancedIndicators(sampleMsft);
+    const revDcf = computeReverseDcf(sampleMsft);
+    const intra = computePersonaConsensus(sampleMsft, "intraday");
+    const lt = computePersonaConsensus(sampleMsft, "long_term");
+    const playbook = buildThreeScenarioPlaybook(sampleMsft, adv);
+    const macroReg = classifyMacroRegime([
+      { id: "sp500", symbol: "^GSPC", label: "S&P 500", region: "US", price: 6000, changePct: 0.8, unit: "", source: "simulated" },
+      { id: "nifty50", symbol: "^NSEI", label: "NIFTY 50", region: "INDIA", price: 24500, changePct: 0.9, unit: "", source: "simulated" },
+      { id: "indiavix", symbol: "^INDIAVIX", label: "INDIA VIX", region: "INDIA", price: 13, changePct: -2, unit: "", source: "simulated" },
+    ]);
+    // Baseline ablation sanity: price-only technical weight differs meaningfully from multi-factor long-term weighting
+    const ablationDiff = Math.abs(intra.weights.technical - lt.weights.technical) >= 30;
+    const ok =
+      stoch.k.length === sampleMsft.bars.length &&
+      obv.length === sampleMsft.bars.length &&
+      adx.adx.length === sampleMsft.bars.length &&
+      vp.pocPrice !== null &&
+      revDcf !== null &&
+      playbook.bullish.triggers.length >= 2 &&
+      macroReg.regime === "Risk-On" &&
+      ablationDiff;
+    return {
+      passed: ok,
+      detail: `poc=${vp.pocPrice}, revDcfImplied=${revDcf?.implied5yGrowthPct}%, macro=${macroReg.regime}, intraTechW=${intra.weights.technical} vs ltTechW=${lt.weights.technical}`,
+    };
   });
 
   const passed = checks.filter((c) => c.passed).length;
