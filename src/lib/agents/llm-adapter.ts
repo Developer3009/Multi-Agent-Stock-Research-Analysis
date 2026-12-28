@@ -26,6 +26,21 @@ const GEMINI_FALLBACK_MODELS = [
 ];
 
 const RETRYABLE_HTTP_STATUS = new Set([429, 500, 502, 503, 504]);
+const llmCircuitOpenUntil = new Map<string, number>();
+
+function isLlmCircuitOpen(engine: string): boolean {
+  const until = llmCircuitOpenUntil.get(engine);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    llmCircuitOpenUntil.delete(engine);
+    return false;
+  }
+  return true;
+}
+
+function tripLlmCircuit(engine: string, cooldownMs = 60_000): void {
+  llmCircuitOpenUntil.set(engine, Date.now() + cooldownMs);
+}
 
 export function isHermesCliEnabled(): boolean {
   if (process.env.VERCEL === "1") return false;
@@ -179,6 +194,9 @@ async function callOpenAiCompatibleHttp<T>(params: {
   timeoutMs: number;
   maxRetries?: number;
 }): Promise<StructuredLlmResult<T> | null> {
+  if (isLlmCircuitOpen(params.engine)) {
+    return null;
+  }
   const maxRetries = params.maxRetries ?? 1;
   const start = Date.now();
 
@@ -206,6 +224,9 @@ async function callOpenAiCompatibleHttp<T>(params: {
         if (RETRYABLE_HTTP_STATUS.has(res.status) && attempt < maxRetries) {
           await sleep(400 * Math.pow(2, attempt));
           continue;
+        }
+        if (RETRYABLE_HTTP_STATUS.has(res.status)) {
+          tripLlmCircuit(params.engine);
         }
         logAgentActivity({
           jobId: params.jobId,
@@ -256,6 +277,7 @@ async function callOpenAiCompatibleHttp<T>(params: {
         await sleep(350 * Math.pow(2, attempt));
         continue;
       }
+      tripLlmCircuit(params.engine);
       logAgentActivity({
         jobId: params.jobId,
         symbol: params.symbol,

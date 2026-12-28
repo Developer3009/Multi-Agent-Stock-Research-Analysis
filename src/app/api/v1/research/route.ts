@@ -8,12 +8,17 @@ import { createApiErrorResponse } from "@/lib/api-error";
 import { getAuthenticatedUser, recordSecurityAudit } from "@/lib/auth";
 import {
   countTodayUserResearchJobs,
+  createQueuedJob,
   getResearchJobByIdempotencyKey,
   getUserProviderMode,
   insertUserResearchJob,
   recordPredictionSnapshot,
   recordTelemetryRun,
+  saveEvidenceClaims,
+  saveResearchSnapshot,
+  updateQueuedJobState,
 } from "@/lib/db";
+import { buildEvidenceClaims } from "@/lib/evidence-explorer";
 import { getStockAnalysisPayload } from "@/lib/market-data/provider";
 import {
   applyRateLimitHeaders,
@@ -268,8 +273,44 @@ export async function POST(request: NextRequest) {
       idempotencyKey,
     });
 
-    // Record accountability snapshot & telemetry non-blockingly
+    // Record accountability snapshot, shared data snapshot, claim audit, queue mirror & telemetry
+    const claims = buildEvidenceClaims(jobId, report);
     await Promise.all([
+      saveResearchSnapshot({
+        symbol: report.quote.symbol,
+        timeframe,
+        payload: report,
+        fallbackUsed: report.source === "simulated",
+        fallbackReason: report.source === "simulated" ? report.sourceNote : null,
+      })
+        .then(async (snap) => {
+          await createQueuedJob({
+            jobId,
+            userId: user.id,
+            symbol: report.quote.symbol,
+            timeframe,
+            question: body.question?.trim() || null,
+            includeFilings,
+            mode,
+            idempotencyKey,
+            maxAttempts: 3,
+          }).catch(() => undefined);
+          await updateQueuedJobState({
+            jobId,
+            userId: user.id,
+            status,
+            snapshotId: snap.id,
+            completedStages: [
+              "snapshot_captured",
+              ...stageRuns.map((st) => st.agentName.toLowerCase()),
+              "persisted",
+            ],
+            attempts: 1,
+            completedAt,
+          }).catch(() => undefined);
+        })
+        .catch(() => undefined),
+      saveEvidenceClaims(user.id, claims).catch(() => undefined),
       recordPredictionSnapshot({
         userId: user.id,
         jobId,

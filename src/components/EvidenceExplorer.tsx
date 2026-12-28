@@ -1,10 +1,26 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileSpreadsheet, ShieldCheck } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  FileSpreadsheet,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { useStockMind } from "@/context/StockMindContext";
 import { buildEvidenceClaims } from "@/lib/evidence-explorer";
 import type { CorporateEventRecord } from "@/lib/filings-events";
 import type { StockDetailPayload } from "@/types/stock";
+
+interface PersistedClaimRow {
+  id: string;
+  verificationStatus: string;
+  semanticAuditScore: number;
+  auditNote: string | null;
+}
 
 export function EvidenceExplorer({
   jobId,
@@ -13,21 +29,82 @@ export function EvidenceExplorer({
   jobId: string | null;
   data: StockDetailPayload;
 }) {
-  const claims = useMemo(
+  const { providerMode } = useStockMind();
+  const baseClaims = useMemo(
     () => buildEvidenceClaims(jobId ?? `live_${data.quote.symbol}`, data),
     [jobId, data]
   );
-  const [expandedId, setExpandedId] = useState<string | null>(claims[0]?.id ?? null);
+  const [persistedBySuffix, setPersistedBySuffix] = useState<
+    Record<string, PersistedClaimRow>
+  >({});
+  const [expandedId, setExpandedId] = useState<string | null>(
+    baseClaims[0]?.id ?? null
+  );
   const [events, setEvents] = useState<CorporateEventRecord[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+
+  const loadEvents = useCallback(async () => {
+    setEventsLoading(true);
+    setEventsError(null);
+    try {
+      const res = await fetch(
+        `/api/v1/events?symbol=${encodeURIComponent(data.quote.symbol)}&mode=${providerMode}`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) {
+        setEventsError(`Could not refresh filings (HTTP ${res.status}).`);
+        return;
+      }
+      const json = (await res.json()) as { events?: CorporateEventRecord[] };
+      if (Array.isArray(json.events)) setEvents(json.events);
+    } catch {
+      setEventsError("Network error while loading corporate events.");
+    } finally {
+      setEventsLoading(false);
+    }
+  }, [data.quote.symbol, providerMode]);
 
   useEffect(() => {
-    fetch(`/api/v1/events?symbol=${encodeURIComponent(data.quote.symbol)}`)
-      .then((r) => (r.ok ? r.json() : { events: [] }))
-      .then((json: { events?: CorporateEventRecord[] }) => {
-        if (Array.isArray(json.events)) setEvents(json.events);
+    loadEvents();
+  }, [loadEvents]);
+
+  useEffect(() => {
+    if (!jobId) {
+      setPersistedBySuffix({});
+      return;
+    }
+    fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: { claims?: PersistedClaimRow[] } | null) => {
+        if (!json || !Array.isArray(json.claims)) return;
+        const next: Record<string, PersistedClaimRow> = {};
+        for (const c of json.claims) {
+          const idx = c.id.indexOf("_CLM-");
+          const suffix = idx >= 0 ? c.id.slice(idx + 1) : c.id;
+          next[suffix] = c;
+        }
+        setPersistedBySuffix(next);
       })
-      .catch(() => undefined);
-  }, [data.quote.symbol]);
+      .catch(() => setPersistedBySuffix({}));
+  }, [jobId]);
+
+  const claims = useMemo(
+    () =>
+      baseClaims.map((c) => {
+        const persisted = persistedBySuffix[c.id];
+        if (!persisted) return c;
+        return {
+          ...c,
+          semanticAuditScore: persisted.semanticAuditScore,
+          auditNote: persisted.auditNote ?? c.auditNote,
+          persistedInDb: true,
+        };
+      }),
+    [baseClaims, persistedBySuffix]
+  );
+
+  const persistedCount = Object.keys(persistedBySuffix).length;
 
   return (
     <div className="flex flex-col gap-7">
@@ -44,7 +121,7 @@ export function EvidenceExplorer({
             </p>
           </div>
           <span className="font-mono text-[11px] text-[#22D3EE]">
-            {claims.length} audited claims
+            {claims.length} claims{persistedCount > 0 ? ` · ${persistedCount} DB-verified` : ""}
           </span>
         </div>
 
@@ -166,14 +243,46 @@ export function EvidenceExplorer({
               SEC EDGAR submissions and categorized corporate announcements linked to affected financial metrics.
             </p>
           </div>
-          <span className="font-mono text-[11px] text-[#94A3B8]">
-            {events.length} events
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-[11px] text-[#94A3B8]">
+              {events.length} events
+            </span>
+            <button
+              type="button"
+              disabled={eventsLoading}
+              onClick={loadEvents}
+              aria-label="Refresh corporate events"
+              className="cursor-pointer p-1.5 rounded-full bg-[#171F2B] border border-[#273244] text-[#94A3B8] hover:text-[#F1F5F9] disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${eventsLoading ? "animate-spin" : ""}`} />
+            </button>
+          </div>
         </div>
 
-        {events.length === 0 ? (
+        {eventsError && (
+          <div
+            role="alert"
+            className="px-3.5 py-2.5 rounded-xl bg-[#450A0A] border border-[#F87171]/30 text-[12.5px] text-[#FCA5A5] flex items-center justify-between gap-2"
+          >
+            <span>{eventsError}</span>
+            <button
+              type="button"
+              onClick={loadEvents}
+              className="cursor-pointer font-bold underline"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {eventsLoading && events.length === 0 ? (
+          <p className="text-[13px] text-[#94A3B8] inline-flex items-center gap-2">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#22D3EE]" />
+            Loading SEC EDGAR filings &amp; corporate events for {data.quote.symbol}…
+          </p>
+        ) : events.length === 0 ? (
           <p className="text-[13px] text-[#94A3B8]">
-            Sign in to load live SEC EDGAR filings and corporate event intelligence for {data.quote.symbol}.
+            No recent filings or categorized events found for {data.quote.symbol}.
           </p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

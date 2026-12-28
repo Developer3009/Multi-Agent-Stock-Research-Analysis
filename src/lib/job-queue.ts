@@ -59,7 +59,29 @@ export async function submitQueuedResearchJob(params: {
   return { job, deduplicated: false };
 }
 
+const activeJobExecutions = new Map<string, Promise<DbJobQueueRow | null>>();
+
 export async function executeQueuedResearchJob(params: {
+  userId: string;
+  jobId: string;
+  isRecovery?: boolean;
+}): Promise<DbJobQueueRow | null> {
+  const flightKey = `${params.userId}:${params.jobId}`;
+  const existingFlight = activeJobExecutions.get(flightKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const run = executeQueuedResearchJobInternal(params);
+  activeJobExecutions.set(flightKey, run);
+  try {
+    return await run;
+  } finally {
+    activeJobExecutions.delete(flightKey);
+  }
+}
+
+async function executeQueuedResearchJobInternal(params: {
   userId: string;
   jobId: string;
   isRecovery?: boolean;

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   Briefcase,
@@ -199,12 +200,99 @@ function corrCellBg(v: number): string {
   return "bg-[#171F2B] text-[#94A3B8]";
 }
 
-export default function SimulateLabPage() {
-  const { user, selectedTicker } = useStockMind();
-  const [tab, setTab] = useState<LabTab>("backtest");
+function InvestmentGrowthSvg({
+  rows,
+  currency,
+}: {
+  rows: Array<{ year: number; invested: number; bearValue: number; baseValue: number; bullValue: number; realBaseValue: number }>;
+  currency: string;
+}) {
+  if (rows.length < 1) return null;
+  const w = 780;
+  const h = 210;
+  const padL = 64;
+  const padR = 18;
+  const padT = 16;
+  const padB = 28;
+  const innerW = w - padL - padR;
+  const innerH = h - padT - padB;
+  const maxV = Math.max(...rows.map((r) => Math.max(r.bullValue, r.invested)), 1) * 1.06;
+  const xOf = (i: number) =>
+    rows.length === 1 ? padL + innerW / 2 : padL + (i / (rows.length - 1)) * innerW;
+  const yOf = (v: number) => padT + innerH - (v / maxV) * innerH;
+  const line = (sel: (r: (typeof rows)[number]) => number) =>
+    rows.map((r, i) => `${i === 0 ? "M" : "L"}${xOf(i).toFixed(1)},${yOf(sel(r)).toFixed(1)}`).join(" ");
+
+  return (
+    <div className="w-full overflow-x-auto">
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full min-w-[500px] h-auto" role="img" aria-label="Compounding scenario projection chart">
+        {[0, 0.25, 0.5, 0.75, 1].map((t) => {
+          const val = maxV * t;
+          const y = yOf(val);
+          return (
+            <g key={t}>
+              <line x1={padL} x2={w - padR} y1={y} y2={y} stroke="#273244" strokeWidth="1" />
+              <text x={padL - 8} y={y + 4} textAnchor="end" fill="#94A3B8" fontSize="9.5" fontFamily="monospace">
+                {formatCurrency(Math.round(val), currency).replace(/\.00$/, "")}
+              </text>
+            </g>
+          );
+        })}
+        <path d={line((r) => r.invested)} fill="none" stroke="#94A3B8" strokeWidth="1.5" strokeDasharray="4 3" />
+        <path d={line((r) => r.bearValue)} fill="none" stroke="#F87171" strokeWidth="1.6" />
+        <path d={line((r) => r.realBaseValue)} fill="none" stroke="#F59E0B" strokeWidth="1.6" strokeDasharray="2 2" />
+        <path d={line((r) => r.baseValue)} fill="none" stroke="#22D3EE" strokeWidth="2.2" />
+        <path d={line((r) => r.bullValue)} fill="none" stroke="#34D399" strokeWidth="1.8" />
+        <text x={padL} y={h - 6} fill="#94A3B8" fontSize="10" fontFamily="monospace">Yr {rows[0].year}</text>
+        <text x={w - padR} y={h - 6} textAnchor="end" fill="#94A3B8" fontSize="10" fontFamily="monospace">Yr {rows[rows.length - 1].year}</text>
+      </svg>
+      <div className="flex flex-wrap items-center gap-4 text-[10.5px] font-mono text-[#94A3B8] mt-1 px-2">
+        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-0.5 bg-[#34D399] inline-block" /> Bull</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-0.5 bg-[#22D3EE] inline-block" /> Base</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-0.5 bg-[#F59E0B] inline-block" /> Real (Inflation-Adj)</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-0.5 bg-[#F87171] inline-block" /> Bear</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-3 h-0.5 bg-[#94A3B8] inline-block" /> Invested</span>
+      </div>
+    </div>
+  );
+}
+
+function safeParseJson<T>(raw: string, fallback: T): T {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function isValidLabTab(raw: string | null): raw is LabTab {
+  return raw === "backtest" || raw === "portfolio" || raw === "investment";
+}
+
+function SimulateLabContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const { user, selectedTicker, setSelectedTicker } = useStockMind();
+  const tabParam = searchParams.get("tab");
+  const tickerParam = searchParams.get("ticker")?.trim().toUpperCase() || null;
+  const [tab, setTab] = useState<LabTab>(isValidLabTab(tabParam) ? tabParam : "backtest");
+
+  useEffect(() => {
+    if (isValidLabTab(tabParam)) setTab(tabParam);
+  }, [tabParam]);
+
+  const switchTab = useCallback(
+    (next: LabTab) => {
+      setTab(next);
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", next);
+      router.replace(`/lab?${params.toString()}`, { scroll: false });
+    },
+    [router, searchParams]
+  );
 
   // Backtest state
-  const [btSymbol, setBtSymbol] = useState(selectedTicker || "MSFT");
+  const [btSymbol, setBtSymbol] = useState(tickerParam || selectedTicker || "MSFT");
   const [btStrategy, setBtStrategy] = useState<BacktestStrategyKey>("sma_crossover");
   const [btTimeframe, setBtTimeframe] = useState<"1Y" | "ALL">("1Y");
   const [btCapital, setBtCapital] = useState(100000);
@@ -224,9 +312,19 @@ export default function SimulateLabPage() {
   const [pfLoading, setPfLoading] = useState(false);
   const [pfError, setPfError] = useState<string | null>(null);
   const [newPfName, setNewPfName] = useState("");
-  const [holdSymbol, setHoldSymbol] = useState("MSFT");
+  const [newPfCurrency, setNewPfCurrency] = useState<"USD" | "INR">("USD");
+  const [holdSymbol, setHoldSymbol] = useState(tickerParam || selectedTicker || "MSFT");
   const [holdShares, setHoldShares] = useState("10");
   const [holdCost, setHoldCost] = useState("");
+  const [mixedCurrencyWarning, setMixedCurrencyWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncSym = tickerParam || selectedTicker;
+    if (syncSym) {
+      setBtSymbol(syncSym);
+      setHoldSymbol(syncSym);
+    }
+  }, [tickerParam, selectedTicker]);
 
   // Investment Explorer state (runs locally for all users)
   const [invMode, setInvMode] = useState<"sip" | "lump_sum">("sip");
@@ -284,6 +382,16 @@ export default function SimulateLabPage() {
         if (json.activePortfolio) setActivePortfolioId(json.activePortfolio.id);
         setPfMetrics(json.metrics ?? null);
         setPfRisk(json.risk ?? null);
+        const holdings = json.metrics?.holdings ?? [];
+        const baseIsInr = json.activePortfolio?.base_currency === "INR";
+        const hasMismatch = holdings.some(
+          (h) => (h.symbol.endsWith(".NS") || h.symbol.endsWith(".BO")) !== baseIsInr
+        );
+        setMixedCurrencyWarning(
+          hasMismatch
+            ? "This portfolio mixes USD and INR tickers — totals are unadjusted by FX rate. Keep USD and INR holdings in separate portfolios for exact comparisons."
+            : null
+        );
       } catch {
         setPfError("Network error while loading portfolio.");
       } finally {
@@ -328,6 +436,7 @@ export default function SimulateLabPage() {
       }
       setBtCurrency(json.currency ?? "USD");
       setBtResult(json.result);
+      setSelectedTicker(json.result.symbol);
       loadBacktestHistory();
     } catch {
       setBtError("Network error while running backtest.");
@@ -346,7 +455,7 @@ export default function SimulateLabPage() {
       body: JSON.stringify({
         action: "create_portfolio",
         name: newPfName.trim(),
-        baseCurrency: "USD",
+        baseCurrency: newPfCurrency,
       }),
     });
     const json = (await res.json()) as { id?: string; error?: { message?: string } };
@@ -385,10 +494,15 @@ export default function SimulateLabPage() {
 
   const handleDeleteHolding = async (symbol: string) => {
     if (!activePortfolioId) return;
-    await fetch(
+    setPfError(null);
+    const res = await fetch(
       `/api/v1/portfolios?portfolioId=${encodeURIComponent(activePortfolioId)}&symbol=${encodeURIComponent(symbol)}`,
       { method: "DELETE" }
     );
+    if (!res.ok) {
+      setPfError(`Could not remove ${symbol} from portfolio.`);
+      return;
+    }
     loadPortfolio(activePortfolioId);
   };
 
@@ -427,7 +541,7 @@ export default function SimulateLabPage() {
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setTab(item.key)}
+                onClick={() => switchTab(item.key)}
                 className={`cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 rounded-full font-body text-[13px] font-bold transition-colors ${
                   active
                     ? "bg-[#B45309] text-white"
@@ -712,15 +826,22 @@ export default function SimulateLabPage() {
                       </thead>
                       <tbody className="divide-y divide-[#273244]/50">
                         {btHistory.map((row) => {
-                          const m = JSON.parse(row.metrics_json) as {
+                          const m = safeParseJson<{
                             totalReturnPct?: number;
                             alphaPct?: number;
                             sharpeRatio?: number;
                             maxDrawdownPct?: number;
-                          };
+                          }>(row.metrics_json, {});
                           return (
                             <tr key={row.id} className="text-[#CBD5E1]">
-                              <td className="py-2 px-3 font-bold text-[#F1F5F9]">{row.symbol}</td>
+                              <td className="py-2 px-3 font-bold text-[#F1F5F9]">
+                                <Link
+                                  href={`/report?ticker=${encodeURIComponent(row.symbol)}`}
+                                  className="hover:text-[#F59E0B] hover:underline"
+                                >
+                                  {row.symbol}
+                                </Link>
+                              </td>
                               <td className="py-2 px-3">{row.strategy}</td>
                               <td className="py-2 px-3 text-right">{m.totalReturnPct ?? "—"}%</td>
                               <td className="py-2 px-3 text-right">{m.alphaPct ?? "—"}%</td>
@@ -781,7 +902,7 @@ export default function SimulateLabPage() {
                   ))}
                 </div>
 
-                <form onSubmit={handleCreatePortfolio} className="flex items-center gap-2">
+                <form onSubmit={handleCreatePortfolio} className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
                     value={newPfName}
@@ -789,6 +910,15 @@ export default function SimulateLabPage() {
                     placeholder="New portfolio name…"
                     className="px-3 py-1.5 rounded-lg bg-[#0B0F14] border border-[#273244] text-[13px] text-[#F1F5F9]"
                   />
+                  <select
+                    aria-label="Portfolio currency"
+                    value={newPfCurrency}
+                    onChange={(e) => setNewPfCurrency(e.target.value as "USD" | "INR")}
+                    className="px-2 py-1.5 rounded-lg bg-[#0B0F14] border border-[#273244] font-mono text-[12px] text-[#F1F5F9]"
+                  >
+                    <option value="USD">USD $</option>
+                    <option value="INR">INR ₹</option>
+                  </select>
                   <button
                     type="submit"
                     className="cursor-pointer inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#171F2B] border border-[#273244] text-[12.5px] font-bold text-[#F1F5F9] hover:bg-[#1F2937]"
@@ -797,6 +927,15 @@ export default function SimulateLabPage() {
                   </button>
                 </form>
               </div>
+
+              {mixedCurrencyWarning && (
+                <div
+                  role="status"
+                  className="p-3.5 rounded-xl bg-[#451A03]/70 border border-[#F59E0B]/40 text-[12.5px] text-[#FDE68A]"
+                >
+                  {mixedCurrencyWarning}
+                </div>
+              )}
 
               {pfError && (
                 <div
@@ -935,7 +1074,14 @@ export default function SimulateLabPage() {
                             <tbody className="divide-y divide-[#273244]/50">
                               {pfMetrics.holdings.map((h) => (
                                 <tr key={h.symbol} className="text-[#CBD5E1]">
-                                  <td className="py-2 px-3 font-bold text-[#F1F5F9]">{h.symbol}</td>
+                                  <td className="py-2 px-3 font-bold text-[#F1F5F9]">
+                                    <Link
+                                      href={`/report?ticker=${encodeURIComponent(h.symbol)}`}
+                                      className="hover:text-[#F59E0B] hover:underline"
+                                    >
+                                      {h.symbol}
+                                    </Link>
+                                  </td>
                                   <td className="py-2 px-3 text-[#94A3B8]">{h.sector}</td>
                                   <td className="py-2 px-3 text-right tabular-nums">{h.shares}</td>
                                   <td className="py-2 px-3 text-right tabular-nums">
@@ -1226,6 +1372,10 @@ export default function SimulateLabPage() {
             <h3 className="font-title text-[16px] font-bold text-[#F1F5F9]">
               Yearly Scenario Schedule
             </h3>
+            <InvestmentGrowthSvg
+              rows={invResult.yearlySchedule}
+              currency={invCurrency}
+            />
             <div className="overflow-x-auto rounded-xl border border-[#273244]">
               <table className="w-full text-left font-mono text-[12px] border-collapse">
                 <thead className="bg-[#171F2B] text-[#94A3B8]">
@@ -1267,5 +1417,21 @@ export default function SimulateLabPage() {
         </div>
       )}
     </WorkspaceShell>
+  );
+}
+
+export default function SimulateLabPage() {
+  return (
+    <Suspense
+      fallback={
+        <WorkspaceShell maxWidthClass="max-w-[1440px] mx-auto">
+          <div className="p-8 rounded-2xl bg-[#121821] border border-[#273244] text-[#94A3B8]">
+            Loading Simulate Lab…
+          </div>
+        </WorkspaceShell>
+      }
+    >
+      <SimulateLabContent />
+    </Suspense>
   );
 }

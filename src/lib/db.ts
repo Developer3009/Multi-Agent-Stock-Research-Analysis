@@ -1419,7 +1419,14 @@ export async function insertUserResearchJob(params: {
       id, user_id, symbol, company_name, period_days, timeframe, status,
       citations_count, wall_time_sec, data_as_of, source, include_filings,
       idempotency_key, report_json, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      status = excluded.status,
+      citations_count = excluded.citations_count,
+      wall_time_sec = excluded.wall_time_sec,
+      data_as_of = excluded.data_as_of,
+      source = excluded.source,
+      report_json = excluded.report_json`,
     [
       params.job.id,
       params.userId,

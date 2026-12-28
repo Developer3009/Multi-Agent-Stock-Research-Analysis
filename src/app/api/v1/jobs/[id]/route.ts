@@ -112,14 +112,39 @@ export async function POST(
     return NextResponse.json({ jobId: id, status: "ARCHIVED" });
   }
 
-  const resumed = await executeQueuedResearchJob({
+  if (job.status === "ARCHIVED") {
+    return createApiErrorResponse({
+      status: 409,
+      code: "conflict",
+      message: "Archived jobs cannot be retried.",
+    });
+  }
+
+  if (job.status === "RUNNING") {
+    return NextResponse.json(
+      {
+        jobId: id,
+        status: job.status,
+        recoveryAttempts: job.recovery_attempts,
+        alreadyRunning: true,
+      },
+      { status: 202 }
+    );
+  }
+
+  // Run recovery asynchronously so retries never time out waiting for upstream LLMs
+  void executeQueuedResearchJob({
     userId: user.id,
     jobId: id,
     isRecovery: true,
-  });
-  return NextResponse.json({
-    jobId: id,
-    status: resumed?.status ?? job.status,
-    recoveryAttempts: resumed?.recovery_attempts ?? job.recovery_attempts,
-  });
+  }).catch(() => undefined);
+
+  return NextResponse.json(
+    {
+      jobId: id,
+      status: "RETRYING",
+      recoveryAttempts: job.recovery_attempts + 1,
+    },
+    { status: 202 }
+  );
 }

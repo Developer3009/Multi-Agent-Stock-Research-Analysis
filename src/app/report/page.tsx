@@ -553,6 +553,14 @@ function ReportContent() {
                 <span>Compare</span>
               </Link>
 
+              <Link
+                href={`/lab?ticker=${encodeURIComponent(data.quote.symbol)}&tab=backtest`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#121821] text-[#F1F5F9] border border-[#273244] font-body text-[13.5px] font-bold hover:bg-[#1F2937] transition-colors"
+              >
+                <Activity className="w-4 h-4 text-[#22D3EE]" />
+                <span>Backtest</span>
+              </Link>
+
               {/* Consolidated Export Menu */}
               <div ref={exportRef} className="relative">
                 <button

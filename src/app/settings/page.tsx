@@ -708,7 +708,7 @@ export default function SettingsDataControlsPage() {
         </div>
       </section>
 
-      <DataQualityCentre />
+      <DataQualityCentre refreshKey={providerMode} />
 
       {user?.role === "admin" && <AdminGovernancePanel />}
     </WorkspaceShell>

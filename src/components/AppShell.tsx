@@ -81,7 +81,7 @@ export function WorkspaceShell({
               {NAV_ITEMS.map((item) => {
                 const isActive = pathname === item.href;
                 const href =
-                  item.href === "/report" || item.href === "/compare"
+                  item.href === "/report" || item.href === "/compare" || item.href === "/lab"
                     ? `${item.href}?ticker=${encodeURIComponent(selectedTicker)}`
                     : item.href;
 
@@ -206,7 +206,7 @@ export function WorkspaceShell({
           {NAV_ITEMS.map((item) => {
             const isActive = pathname === item.href;
             const href =
-              item.href === "/report" || item.href === "/compare"
+              item.href === "/report" || item.href === "/compare" || item.href === "/lab"
                 ? `${item.href}?ticker=${encodeURIComponent(selectedTicker)}`
                 : item.href;
             return (

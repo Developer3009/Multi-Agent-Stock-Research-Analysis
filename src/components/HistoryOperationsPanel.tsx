@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Archive,
@@ -87,13 +87,15 @@ export function HistoryOperationsPanel({
 }: {
   history: ResearchJobRecord[];
 }) {
-  const { user, selectedTicker } = useStockMind();
+  const { user, selectedTicker, providerMode, refreshWorkspace } = useStockMind();
 
   // Job queue state
   const [jobs, setJobs] = useState<QueuedJobItem[]>([]);
   const [queueTicker, setQueueTicker] = useState(selectedTicker || "MSFT");
   const [queueBusy, setQueueBusy] = useState(false);
   const [queueNotice, setQueueNotice] = useState<string | null>(null);
+  const [queueError, setQueueError] = useState<string | null>(null);
+  const prevActiveIdsRef = useRef<Set<string>>(new Set());
 
   // Alerts state
   const [rules, setRules] = useState<AlertRuleRow[]>([]);
@@ -103,6 +105,7 @@ export function HistoryOperationsPanel({
   const [alertThreshold, setAlertThreshold] = useState("35");
   const [alertBusy, setAlertBusy] = useState(false);
   const [alertNotice, setAlertNotice] = useState<string | null>(null);
+  const [alertError, setAlertError] = useState<string | null>(null);
 
   // Evolution diff state
   const [olderJobId, setOlderJobId] = useState(history[1]?.id ?? "");
@@ -111,25 +114,80 @@ export function HistoryOperationsPanel({
   const [diffError, setDiffError] = useState<string | null>(null);
   const [diffBusy, setDiffBusy] = useState(false);
 
+  // Keep ticker inputs synced when global selectedTicker changes
+  useEffect(() => {
+    if (selectedTicker) {
+      setQueueTicker(selectedTicker);
+      setAlertSymbol(selectedTicker);
+    }
+  }, [selectedTicker]);
+
+  // Keep Evolution Diff selectors synced when history finishes loading asynchronously
+  useEffect(() => {
+    if (history.length >= 2) {
+      setNewerJobId((prev) =>
+        prev && history.some((r) => r.id === prev) ? prev : history[0].id
+      );
+      setOlderJobId((prev) =>
+        prev && history.some((r) => r.id === prev) ? prev : history[1].id
+      );
+    }
+  }, [history]);
+
   const loadJobs = useCallback(async () => {
     if (!user) return;
-    const res = await fetch("/api/v1/jobs", { cache: "no-store" });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/v1/jobs", { cache: "no-store" });
+      if (!res.ok) {
+        setQueueError(`Could not load job queue (HTTP ${res.status}).`);
+        return;
+      }
       const json = (await res.json()) as { jobs?: QueuedJobItem[] };
-      setJobs(json.jobs ?? []);
+      const nextJobs = json.jobs ?? [];
+
+      // If any previously active job settled into COMPLETED or PARTIAL, refresh workspace history
+      const prevActive = prevActiveIdsRef.current;
+      const settled = nextJobs.some(
+        (j) =>
+          prevActive.has(j.jobId) &&
+          (j.status === "COMPLETED" || j.status === "PARTIAL")
+      );
+      prevActiveIdsRef.current = new Set(
+        nextJobs
+          .filter(
+            (j) =>
+              j.status === "QUEUED" ||
+              j.status === "RUNNING" ||
+              j.status === "RETRYING"
+          )
+          .map((j) => j.jobId)
+      );
+
+      setJobs(nextJobs);
+      if (settled) {
+        void refreshWorkspace();
+      }
+    } catch {
+      setQueueError("Network error while loading job queue.");
     }
-  }, [user]);
+  }, [user, refreshWorkspace]);
 
   const loadAlerts = useCallback(async () => {
     if (!user) return;
-    const res = await fetch("/api/v1/alerts", { cache: "no-store" });
-    if (res.ok) {
+    try {
+      const res = await fetch("/api/v1/alerts", { cache: "no-store" });
+      if (!res.ok) {
+        setAlertError(`Could not load alerts (HTTP ${res.status}).`);
+        return;
+      }
       const json = (await res.json()) as {
         rules?: AlertRuleRow[];
         events?: AlertEventRow[];
       };
       setRules(json.rules ?? []);
       setEvents(json.events ?? []);
+    } catch {
+      setAlertError("Network error while loading alerts.");
     }
   }, [user]);
 
@@ -139,6 +197,19 @@ export function HistoryOperationsPanel({
       loadAlerts();
     }
   }, [user, loadJobs, loadAlerts]);
+
+  // Auto-poll while any queued job is actively executing
+  const hasActiveJobs = jobs.some(
+    (j) =>
+      j.status === "QUEUED" || j.status === "RUNNING" || j.status === "RETRYING"
+  );
+  useEffect(() => {
+    if (!user || !hasActiveJobs) return;
+    const timer = setInterval(() => {
+      void loadJobs();
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [user, hasActiveJobs, loadJobs]);
 
   if (!user) {
     return (
@@ -161,6 +232,7 @@ export function HistoryOperationsPanel({
     if (!queueTicker.trim()) return;
     setQueueBusy(true);
     setQueueNotice(null);
+    setQueueError(null);
     try {
       const res = await fetch("/api/v1/jobs", {
         method: "POST",
@@ -169,6 +241,7 @@ export function HistoryOperationsPanel({
           ticker: queueTicker.trim().toUpperCase(),
           timeframe: "1Y",
           includeFilings: true,
+          mode: providerMode,
         }),
       });
       const json = (await res.json()) as {
@@ -177,28 +250,50 @@ export function HistoryOperationsPanel({
         error?: { message?: string };
       };
       if (!res.ok) {
-        setQueueNotice(json.error?.message ?? "Failed to queue job.");
+        setQueueError(json.error?.message ?? "Failed to queue job.");
         return;
       }
       setQueueNotice(
         json.deduplicated
           ? `Deduplicated existing job ${json.jobId?.slice(0, 8)} (idempotency guard).`
-          : `Queued background job ${json.jobId?.slice(0, 8)}.`
+          : `Queued background job ${json.jobId?.slice(0, 8)} — auto-refreshing until complete.`
       );
-      setTimeout(() => loadJobs(), 1200);
-      loadJobs();
+      if (json.jobId) prevActiveIdsRef.current.add(json.jobId);
+      await loadJobs();
+    } catch {
+      setQueueError("Network error while submitting background job.");
     } finally {
       setQueueBusy(false);
     }
   };
 
   const handleJobAction = async (jobId: string, action: "retry" | "archive") => {
-    await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
-    });
-    loadJobs();
+    setQueueError(null);
+    setQueueNotice(null);
+    try {
+      const res = await fetch(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const json = (await res.json()) as {
+        status?: string;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        setQueueError(json.error?.message ?? `Job ${action} failed.`);
+        return;
+      }
+      if (action === "retry") {
+        prevActiveIdsRef.current.add(jobId);
+        setQueueNotice(`Recovery triggered for ${jobId.slice(0, 8)} — polling status.`);
+      } else {
+        setQueueNotice(`Archived job ${jobId.slice(0, 8)}.`);
+      }
+      await loadJobs();
+    } catch {
+      setQueueError(`Network error during job ${action}.`);
+    }
   };
 
   const handleCreateRule = async (e: React.FormEvent) => {
@@ -207,6 +302,7 @@ export function HistoryOperationsPanel({
     if (!alertSymbol.trim() || !Number.isFinite(threshold)) return;
     setAlertBusy(true);
     setAlertNotice(null);
+    setAlertError(null);
     try {
       const res = await fetch("/api/v1/alerts", {
         method: "POST",
@@ -218,10 +314,15 @@ export function HistoryOperationsPanel({
           threshold,
         }),
       });
-      if (res.ok) {
-        setAlertNotice("Alert rule saved.");
-        loadAlerts();
+      const json = (await res.json()) as { error?: { message?: string } };
+      if (!res.ok) {
+        setAlertError(json.error?.message ?? "Could not save alert rule.");
+        return;
       }
+      setAlertNotice("Alert rule saved.");
+      await loadAlerts();
+    } catch {
+      setAlertError("Network error while saving alert rule.");
     } finally {
       setAlertBusy(false);
     }
@@ -230,38 +331,54 @@ export function HistoryOperationsPanel({
   const handleEvaluateAlerts = async () => {
     setAlertBusy(true);
     setAlertNotice(null);
+    setAlertError(null);
     try {
       const res = await fetch("/api/v1/alerts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "evaluate" }),
       });
-      const json = (await res.json()) as { evaluated?: number; triggered?: number };
-      if (res.ok) {
-        setAlertNotice(
-          `Evaluated ${json.evaluated ?? 0} rule(s) · ${json.triggered ?? 0} new alert(s).`
-        );
-        loadAlerts();
+      const json = (await res.json()) as {
+        evaluated?: number;
+        triggered?: number;
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        setAlertError(json.error?.message ?? "Could not evaluate alert rules.");
+        return;
       }
+      setAlertNotice(
+        `Evaluated ${json.evaluated ?? 0} rule(s) · ${json.triggered ?? 0} new alert(s).`
+      );
+      await loadAlerts();
+    } catch {
+      setAlertError("Network error while evaluating alerts.");
     } finally {
       setAlertBusy(false);
     }
   };
 
   const handleDeleteRule = async (id: string) => {
-    await fetch(`/api/v1/alerts?id=${encodeURIComponent(id)}`, {
+    setAlertError(null);
+    const res = await fetch(`/api/v1/alerts?id=${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
-    loadAlerts();
+    if (!res.ok) {
+      setAlertError("Could not delete alert rule.");
+      return;
+    }
+    await loadAlerts();
   };
 
   const handleMarkRead = async (eventId: string) => {
-    await fetch("/api/v1/alerts", {
+    const res = await fetch("/api/v1/alerts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "mark_read", eventId }),
     });
-    loadAlerts();
+    if (res.ok) {
+      await loadAlerts();
+    }
   };
 
   const handleCompareDiff = async () => {
@@ -302,9 +419,14 @@ export function HistoryOperationsPanel({
             <h2 className="font-title text-[20px] font-bold text-[#F1F5F9] inline-flex items-center gap-2">
               <Layers className="w-4.5 h-4.5 text-[#22D3EE]" />
               <span>Persistent Research Job Queue</span>
+              {hasActiveJobs && (
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-[#083344] text-[#22D3EE]">
+                  POLLING
+                </span>
+              )}
             </h2>
             <p className="font-body text-[13px] text-[#94A3B8] mt-0.5">
-              Idempotent background orchestration with immutable data snapshots, stage checkpoints, and manual recovery.
+              Idempotent background orchestration synced with Dashboard runs, immutable snapshots, stage checkpoints, and recovery.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -330,7 +452,7 @@ export function HistoryOperationsPanel({
               aria-label="Refresh job queue"
               className="cursor-pointer p-2 rounded-full bg-[#171F2B] border border-[#273244] text-[#94A3B8] hover:text-[#F1F5F9]"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
+              <RefreshCw className={`w-3.5 h-3.5 ${hasActiveJobs ? "animate-spin text-[#22D3EE]" : ""}`} />
             </button>
           </div>
         </div>
@@ -338,10 +460,15 @@ export function HistoryOperationsPanel({
         {queueNotice && (
           <p className="font-mono text-[12px] text-[#34D399]">{queueNotice}</p>
         )}
+        {queueError && (
+          <p role="alert" className="font-mono text-[12px] text-[#F87171]">
+            {queueError}
+          </p>
+        )}
 
         {jobs.length === 0 ? (
           <p className="text-[13px] text-[#94A3B8]">
-            No queued background runs yet. Submit a ticker above to test idempotency, shared snapshots, and stage-level recovery.
+            No queued background runs yet. Run research from Dashboard or submit a ticker above to test idempotency, shared snapshots, and stage-level recovery.
           </p>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-[#273244]">
@@ -362,6 +489,11 @@ export function HistoryOperationsPanel({
                     <td className="py-2.5 px-3">
                       <div className="font-bold text-[#F1F5F9]">{j.symbol}</div>
                       <div className="text-[10.5px] text-[#94A3B8]">{j.jobId.slice(0, 12)}</div>
+                      {j.lastError && (
+                        <div className="text-[10px] text-[#FCA5A5] max-w-[200px] truncate" title={j.lastError}>
+                          {j.lastError}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2.5 px-3">
                       <span
@@ -380,11 +512,20 @@ export function HistoryOperationsPanel({
                     </td>
                     <td className="py-2.5 px-3">{j.completedStages.length} done</td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      {j.status !== "ARCHIVED" && (
+                      {(j.status === "COMPLETED" || j.status === "PARTIAL") && (
+                        <Link
+                          href={`/report?ticker=${encodeURIComponent(j.symbol)}&jobId=${encodeURIComponent(j.jobId)}`}
+                          className="mr-2.5 text-[#F59E0B] hover:underline font-bold"
+                        >
+                          Open
+                        </Link>
+                      )}
+                      {j.status !== "ARCHIVED" && j.status !== "COMPLETED" && (
                         <button
                           type="button"
+                          disabled={j.status === "RUNNING"}
                           onClick={() => handleJobAction(j.jobId, "retry")}
-                          className="cursor-pointer mr-2.5 text-[#22D3EE] hover:underline font-bold"
+                          className="cursor-pointer mr-2.5 text-[#22D3EE] hover:underline font-bold disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           Retry
                         </button>
@@ -478,6 +619,11 @@ export function HistoryOperationsPanel({
         {alertNotice && (
           <p className="font-mono text-[12px] text-[#34D399]">{alertNotice}</p>
         )}
+        {alertError && (
+          <p role="alert" className="font-mono text-[12px] text-[#F87171]">
+            {alertError}
+          </p>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="flex flex-col gap-2">
@@ -493,7 +639,13 @@ export function HistoryOperationsPanel({
                   className="px-3.5 py-2.5 rounded-xl bg-[#171F2B] border border-[#273244]/70 flex items-center justify-between gap-2 text-[12.5px]"
                 >
                   <span className="font-mono text-[#F1F5F9]">
-                    <strong>{r.symbol}</strong> · {RULE_LABELS[r.rule_type] ?? r.rule_type}{" "}
+                    <Link
+                      href={`/report?ticker=${encodeURIComponent(r.symbol)}`}
+                      className="font-bold hover:text-[#F59E0B] hover:underline"
+                    >
+                      {r.symbol}
+                    </Link>{" "}
+                    · {RULE_LABELS[r.rule_type] ?? r.rule_type}{" "}
                     <span className="text-[#22D3EE]">{r.threshold}</span>
                   </span>
                   <button
@@ -606,7 +758,7 @@ export function HistoryOperationsPanel({
             </div>
 
             {diffError && (
-              <p className="text-[12.5px] text-[#F87171]">{diffError}</p>
+              <p role="alert" className="text-[12.5px] text-[#F87171]">{diffError}</p>
             )}
 
             {diffResult && (
