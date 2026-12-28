@@ -461,7 +461,7 @@ function ReportContent() {
           <span>Loading multi-agent research dossier for {ticker}…</span>
         </div>
       ) : data ? (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-7 max-w-[1440px] mx-auto w-full">
           {/* Calm Simulated Notice Banner */}
           {(data.source === "simulated" || data.dataQuality?.staleData) && (
             <div
@@ -874,15 +874,15 @@ function ReportContent() {
               TAB 1: OVERVIEW (Calm focus: Chart + Thesis + Macro + Scenarios)
               ============================================================== */}
           {activeTab === "overview" && (
-            <div role="tabpanel" className="flex flex-col gap-6 lucid-fade-in">
+            <div role="tabpanel" className="flex flex-col gap-7 lucid-fade-in">
               <div
-                className={`grid grid-cols-1 gap-6 items-start ${
+                className={`grid grid-cols-1 gap-7 items-start ${
                   dockVisible
-                    ? "lg:grid-cols-[minmax(0,1fr)_345px] xl:grid-cols-[minmax(0,1fr)_375px]"
+                    ? "lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_365px]"
                     : ""
                 }`}
               >
-                <div className="flex flex-col gap-6 min-w-0">
+                <div className="flex flex-col gap-7 min-w-0">
                   <InteractivePriceChart
                     data={data}
                     timeframe={timeframe}
@@ -919,7 +919,7 @@ function ReportContent() {
                     {data.analysis.engine.toUpperCase()}
                   </span>
                 </div>
-                <p className="font-body text-[15.5px] leading-[25px] text-[#CBD5E1] max-w-[82ch]">
+                <p className="font-body text-[15.5px] leading-[27px] text-[#CBD5E1] max-w-[78ch]">
                   {data.analysis.summary}
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">

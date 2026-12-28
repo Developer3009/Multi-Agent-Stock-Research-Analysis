@@ -30,6 +30,7 @@ const PERSONAS: Array<{ key: TraderPersona; label: string }> = [
 
 export function MacroContextStrip() {
   const [macro, setMacro] = useState<MacroSnapshot | null>(null);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     fetch("/api/v1/macro")
@@ -41,21 +42,20 @@ export function MacroContextStrip() {
   }, []);
 
   if (!macro) {
-    return (
-      <section className="p-5 rounded-2xl bg-[#121821] border border-[#273244] text-[13px] text-[#94A3B8]">
-        Loading global &amp; India macro context…
-      </section>
-    );
+    return null;
   }
 
+  const keyItems = macro.items.slice(0, 5);
+  const visibleItems = expanded ? macro.items : keyItems;
+
   return (
-    <section className="p-5 rounded-2xl bg-[#121821] border border-[#273244] flex flex-col gap-3.5">
+    <section className="px-5 py-4 rounded-2xl bg-[#121821] border border-[#273244] flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-2 font-title text-[15px] font-bold text-[#F1F5F9]">
+        <div className="inline-flex flex-wrap items-center gap-2 font-body text-[13.5px] font-medium text-[#F1F5F9]">
           <Globe2 className="w-4 h-4 text-[#22D3EE]" />
-          <span>Global &amp; India Macro Regime</span>
+          <span>Market Backdrop:</span>
           <span
-            className={`font-mono text-[10.5px] font-bold px-2.5 py-0.5 rounded-full ${
+            className={`font-mono text-[11px] font-medium px-2.5 py-0.5 rounded-full ${
               macro.regime === "Risk-On"
                 ? "bg-[#064E3B] text-[#34D399]"
                 : macro.regime === "Risk-Off"
@@ -63,24 +63,29 @@ export function MacroContextStrip() {
                   : "bg-[#451A03] text-[#FDE68A]"
             }`}
           >
-            {macro.regime.toUpperCase()}
+            {macro.regime}
+          </span>
+          <span className="hidden sm:inline text-[12.5px] text-[#94A3B8]">
+            {macro.regimeNote}
           </span>
         </div>
-        <span className="font-body text-[12px] text-[#94A3B8]">
-          {macro.regimeNote}
-        </span>
+
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="cursor-pointer font-mono text-[11px] text-[#94A3B8] hover:text-[#F1F5F9] transition-colors"
+        >
+          {expanded ? "Show fewer" : `All ${macro.items.length} indices`}
+        </button>
       </div>
 
-      <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2">
-        {macro.items.map((item) => (
-          <div
-            key={item.id}
-            className="px-2.5 py-2 rounded-xl bg-[#171F2B] border border-[#273244]/60 flex flex-col gap-0.5"
-          >
-            <span className="font-mono text-[9.5px] text-[#94A3B8] truncate">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pt-1 border-t border-[#273244]/50">
+        {visibleItems.map((item) => (
+          <div key={item.id} className="inline-flex items-baseline gap-2">
+            <span className="font-mono text-[11px] text-[#94A3B8]">
               {item.label}
             </span>
-            <span className="font-mono text-[12px] font-bold text-[#F1F5F9] tabular-nums">
+            <span className="font-mono text-[12.5px] font-medium text-[#F1F5F9] tabular-nums">
               {item.unit === "%"
                 ? `${item.price.toFixed(2)}%`
                 : `${item.unit}${item.price.toLocaleString("en-IN", {
@@ -88,7 +93,7 @@ export function MacroContextStrip() {
                   })}`}
             </span>
             <span
-              className={`font-mono text-[10px] tabular-nums ${
+              className={`font-mono text-[11px] tabular-nums ${
                 item.changePct >= 0 ? "text-[#34D399]" : "text-[#F87171]"
               }`}
             >
