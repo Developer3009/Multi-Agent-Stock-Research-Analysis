@@ -101,6 +101,14 @@ export interface NewsItem {
   url: string;
   sentiment: "positive" | "neutral" | "negative";
   sentimentScore: number; // -1 to +1
+  eventTag?:
+    | "earnings"
+    | "acquisition"
+    | "regulatory"
+    | "dividend"
+    | "guidance"
+    | "macro"
+    | "general";
 }
 
 export interface IndicatorSeries {
@@ -210,7 +218,13 @@ export interface FundamentalScorecard {
 export interface StockMindAnalysis {
   symbol: string;
   generatedAt: string;
-  engine: "hermes-agent" | "nvidia-nim" | "gemini" | "openai" | "stock-mind-quant";
+  engine:
+    | "hermes-agent"
+    | "nvidia-nim"
+    | "gemini"
+    | "groq"
+    | "openai"
+    | "stock-mind-quant";
   compositeScore: number; // 0 to 100
   stance: SignalBias;
   headline: string;
@@ -264,6 +278,36 @@ export interface StockDetailPayload {
   dataQuality?: DataQualitySummary;
   sourceDocuments?: SourceDocumentRecord[];
   markdown?: string;
+  coordination?: {
+    agreements: string[];
+    disagreements: string[];
+    compatibleSignals: string[];
+    unresolvedSignals: string[];
+    consensusLevel: "high" | "mixed" | "divergent";
+  };
+  financialHealth?: {
+    overallScore: number;
+    tier: "Strong" | "Healthy" | "Moderate" | "Weak";
+    dimensions: Array<{
+      key: string;
+      label: string;
+      weightPct: number;
+      score: number;
+      detail: string;
+    }>;
+  };
+  anomalies?: Array<{
+    date: string;
+    metric: "daily_return" | "volume_surge" | "volatility_20d";
+    observedValue: number;
+    baselineMean: number;
+    baselineStd: number;
+    zScore: number;
+    severity: "high" | "moderate";
+    summary: string;
+    nearbyHeadlines: string[];
+    caveat: string;
+  }>;
   sentimentSummary: SentimentSummary;
   fundamentalScorecard: FundamentalScorecard;
   analysis: StockMindAnalysis;
@@ -293,6 +337,7 @@ export interface ProviderStatus {
   alphaVantageConfigured?: boolean;
   finnhubConfigured?: boolean;
   geminiConfigured?: boolean;
+  groqConfigured?: boolean;
   openaiConfigured?: boolean;
   hermesCliConfigured?: boolean;
   nvidiaNimConfigured?: boolean;

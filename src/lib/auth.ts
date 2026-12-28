@@ -93,6 +93,9 @@ export function hashPassword(password: string): string {
   return `${salt}:${derived}`;
 }
 
+const DUMMY_SCRYPT_HASH =
+  "00112233445566778899aabbccddeeff:" + "0".repeat(128);
+
 export function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(":");
   if (parts.length !== 2) return false;
@@ -102,6 +105,30 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   const expected = Buffer.from(expectedHex, "hex");
   if (actual.length !== expected.length) return false;
   return crypto.timingSafeEqual(actual, expected);
+}
+
+/**
+ * Performs a dummy scrypt computation when a user account does not exist
+ * so login response latency does not leak registered email addresses.
+ */
+export function verifyPasswordConstantTime(
+  password: string,
+  storedHash: string | null | undefined
+): boolean {
+  if (!storedHash) {
+    verifyPassword(password, DUMMY_SCRYPT_HASH);
+    return false;
+  }
+  return verifyPassword(password, storedHash);
+}
+
+export function hashResetToken(rawToken: string): string {
+  return crypto.createHash("sha256").update(rawToken).digest("hex");
+}
+
+export function generateResetToken(): { rawToken: string; tokenHash: string } {
+  const rawToken = crypto.randomBytes(32).toString("base64url");
+  return { rawToken, tokenHash: hashResetToken(rawToken) };
 }
 
 function hashToken(rawToken: string): string {

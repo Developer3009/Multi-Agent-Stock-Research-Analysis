@@ -1,0 +1,12 @@
+node_modules
+.next
+.git
+.data
+.env
+.env.local
+.env*.local
+.planning
+graphify-out
+.gravitas
+*.log
+web pages

@@ -16,6 +16,7 @@ import {
   Search,
 } from "lucide-react";
 import { WorkspaceShell } from "@/components/AppShell";
+import { IntelligenceValuationPanel } from "@/components/IntelligenceValuationPanel";
 import {
   AboutAndPeersCard,
   type DockTab,
@@ -432,6 +433,16 @@ function ReportContent() {
                 <span>Download .md</span>
               </button>
 
+              {jobId && (
+                <a
+                  href={`/api/v1/reports/${encodeURIComponent(jobId)}?format=pdf`}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#B45309] text-white border border-[#D97706] font-body text-[14px] font-bold hover:bg-[#92400E]"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Export PDF</span>
+                </a>
+              )}
+
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -753,6 +764,8 @@ function ReportContent() {
           <QuantConsensusCard data={data} />
 
           <MlForecastCard data={data} />
+
+          <IntelligenceValuationPanel data={data} />
 
           {/* Risk & Agent Disagreements + Verified Sources */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">

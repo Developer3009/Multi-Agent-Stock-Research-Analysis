@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Shield,
 } from "lucide-react";
+import { AdminGovernancePanel } from "@/components/AdminGovernancePanel";
 import { WorkspaceShell } from "@/components/AppShell";
 import { useStockMind } from "@/context/StockMindContext";
 import { extractApiErrorMessage } from "@/lib/format";
@@ -252,6 +253,7 @@ export default function SettingsDataControlsPage() {
       status.hermesCliConfigured ||
       status.nvidiaNimConfigured ||
       status.geminiConfigured ||
+      status.groqConfigured ||
       status.openaiConfigured
   );
 
@@ -538,7 +540,7 @@ export default function SettingsDataControlsPage() {
               Market Scope
             </span>
             <span className="font-mono text-[14px] text-[#F1F5F9]">
-              US (NYSE / NASDAQ)
+              US (NYSE / NASDAQ) + India (NSE / BSE ₹)
             </span>
           </div>
         </div>
@@ -704,6 +706,8 @@ export default function SettingsDataControlsPage() {
           </button>
         </div>
       </section>
+
+      {user?.role === "admin" && <AdminGovernancePanel />}
     </WorkspaceShell>
   );
 }

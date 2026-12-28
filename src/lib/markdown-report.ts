@@ -82,15 +82,43 @@ export function buildReportMarkdown(payload: StockDetailPayload): string {
     ...payload.analysis.bullCase.map((item) => `- **Bull:** ${item}`),
     ...payload.analysis.bearCase.map((item) => `- **Risk:** ${item}`),
     "",
-    `## 8. Official Announcements & News (${payload.sentimentSummary.label})`,
+    `## 8. Cross-Agent Coordination & Disagreements`,
+    ...(payload.coordination
+      ? [
+          `- **Consensus Level:** ${payload.coordination.consensusLevel.toUpperCase()}`,
+          ...payload.coordination.agreements.map((a) => `- **Agreement:** ${a}`),
+          ...payload.coordination.disagreements.map((d) => `- **Disagreement:** ${d}`),
+          ...payload.coordination.unresolvedSignals.map((u) => `- **Unresolved:** ${u}`),
+        ]
+      : [`- ${payload.analysis.technicalAlignment}`]),
+    "",
+    ...(payload.financialHealth
+      ? [
+          `## 9. 5-Dimension Financial Health (${payload.financialHealth.overallScore}/100 — ${payload.financialHealth.tier})`,
+          ...payload.financialHealth.dimensions.map(
+            (d) => `- **${d.label} (${d.weightPct}%):** ${d.score}/100 — ${d.detail}`
+          ),
+          "",
+        ]
+      : []),
+    ...(payload.anomalies && payload.anomalies.length > 0
+      ? [
+          `## 10. Detected Statistical Anomalies (|Z| >= 2.5)`,
+          ...payload.anomalies.slice(0, 6).map(
+            (a) => `- **${a.date} [${a.metric}, ${a.severity}]:** ${a.summary}`
+          ),
+          "",
+        ]
+      : []),
+    `## 11. Official Announcements & News (${payload.sentimentSummary.label})`,
     ...(payload.news.length > 0
       ? payload.news.map(
           (item) =>
-            `- [${item.title}](${item.url}) — ${item.publisher} (${item.sentiment})`
+            `- [${item.title}](${item.url}) — ${item.publisher} (${item.sentiment}${item.eventTag ? `, ${item.eventTag}` : ""})`
         )
       : ["- Official announcement feed unavailable."]),
     "",
-    `## 9. Source References`,
+    `## 12. Source References`,
     ...(docs.length > 0
       ? docs.map(
           (doc, idx) =>
@@ -98,7 +126,7 @@ export function buildReportMarkdown(payload: StockDetailPayload): string {
         )
       : [`- Primary data provider: ${payload.source.toUpperCase()}`]),
     "",
-    `## 10. Limitations & Disclaimer`,
+    `## 13. Limitations & Disclaimer`,
     `> ${payload.analysis.disclaimer}`
   );
 

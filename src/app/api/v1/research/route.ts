@@ -11,6 +11,8 @@ import {
   getResearchJobByIdempotencyKey,
   getUserProviderMode,
   insertUserResearchJob,
+  recordPredictionSnapshot,
+  recordTelemetryRun,
 } from "@/lib/db";
 import { getStockAnalysisPayload } from "@/lib/market-data/provider";
 import {
@@ -21,6 +23,7 @@ import {
 } from "@/lib/rate-limit";
 import { acquireIdempotencyLock } from "@/lib/redis";
 import { verifySameOrigin } from "@/lib/security";
+import { estimateLlmCostUsd } from "@/lib/telemetry";
 import {
   normalizeTickerSymbol,
   parseJsonBody,
@@ -74,6 +77,7 @@ export async function POST(request: NextRequest) {
     include_news?: boolean;
     mode?: ProviderMode | "live" | "demo";
     idempotencyKey?: string;
+    question?: string;
   }>(request);
   if (!parsedBody.ok) {
     return createApiErrorResponse({
@@ -220,6 +224,7 @@ export async function POST(request: NextRequest) {
       jobId,
       payload: rawReport,
       includeFilings,
+      question: typeof body.question === "string" ? body.question : null,
       onProgress,
     });
     const report = orchestrated.payload;
@@ -262,6 +267,38 @@ export async function POST(request: NextRequest) {
       stageRuns,
       idempotencyKey,
     });
+
+    // Record accountability snapshot & telemetry non-blockingly
+    await Promise.all([
+      recordPredictionSnapshot({
+        userId: user.id,
+        jobId,
+        symbol: report.quote.symbol,
+        baselinePrice: report.quote.price,
+        signalBias: report.analysis.stance,
+        compositeScore: report.analysis.compositeScore,
+        horizonDays: 20,
+      }).catch(() => undefined),
+      recordTelemetryRun({
+        jobId,
+        symbol: report.quote.symbol,
+        engine: orchestrated.engineUsed,
+        model: orchestrated.telemetry.modelUsed,
+        wallTimeMs: Math.round(performance.now() - startMs),
+        inputTokens: orchestrated.telemetry.inputTokens,
+        outputTokens: orchestrated.telemetry.outputTokens,
+        estimatedCostUsd: estimateLlmCostUsd(
+          orchestrated.engineUsed,
+          orchestrated.telemetry.inputTokens,
+          orchestrated.telemetry.outputTokens
+        ),
+        cacheHit: orchestrated.telemetry.cacheHit,
+        retriesUsed: orchestrated.telemetry.retriesUsed,
+        llmCalls: orchestrated.telemetry.llmCalls,
+        fallbackCalls: orchestrated.telemetry.fallbackCalls,
+        status,
+      }).catch(() => undefined),
+    ]);
 
     await recordSecurityAudit({
       request,
@@ -333,8 +370,9 @@ export async function POST(request: NextRequest) {
   }
 
   const responsePayload = await finalizeAndPersist();
-  return applyRateLimitHeaders(
-    NextResponse.json(responsePayload, { status: 201 }),
-    rl
-  );
+  const totalMs = Math.round(performance.now() - startMs);
+  const res = NextResponse.json(responsePayload, { status: 201 });
+  res.headers.set("Server-Timing", `research;dur=${totalMs}`);
+  res.headers.set("X-Response-Time-Ms", String(totalMs));
+  return applyRateLimitHeaders(res, rl);
 }

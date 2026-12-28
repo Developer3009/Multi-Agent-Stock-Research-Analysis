@@ -3,7 +3,7 @@ import {
   attachSessionCookie,
   recordSecurityAudit,
   toPublicAuthUser,
-  verifyPassword,
+  verifyPasswordConstantTime,
 } from "@/lib/auth";
 import { findUserByEmail, touchUserLastLogin } from "@/lib/db";
 import {
@@ -71,7 +71,8 @@ export async function POST(request: NextRequest) {
   }
 
   const user = await findUserByEmail(email);
-  if (!user || !user.password_hash || !verifyPassword(password, user.password_hash)) {
+  const passwordValid = verifyPasswordConstantTime(password, user?.password_hash);
+  if (!user || !user.password_hash || !passwordValid) {
     await recordSecurityAudit({
       request,
       userId: user?.id ?? null,

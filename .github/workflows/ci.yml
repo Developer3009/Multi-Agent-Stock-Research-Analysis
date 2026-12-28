@@ -30,6 +30,9 @@ jobs:
       - name: Run Vitest suite
         run: npm run test
 
+      - name: Run offline evaluation harness
+        run: npm run evaluate
+
       - name: Run ESLint
         run: npm run lint
 

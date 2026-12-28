@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "evaluate": "vitest run src/lib/__tests__/eval-harness.test.ts",
     "watch:agents": "mkdir -p .data && touch .data/agent-activity.log && tail -n 50 -f .data/agent-activity.log",
     "worker:live": "node workers/live-market-worker.mjs"
   },

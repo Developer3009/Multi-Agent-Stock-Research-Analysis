@@ -6,6 +6,7 @@ import {
   getUserResearchJobWithReport,
 } from "@/lib/db";
 import { buildReportMarkdown } from "@/lib/markdown-report";
+import { buildReportPdfBuffer } from "@/lib/pdf-report";
 
 export async function GET(
   request: NextRequest,
@@ -31,7 +32,8 @@ export async function GET(
   }
 
   const format = request.nextUrl.searchParams.get("format");
-  if (format === "markdown") {
+  const safeBase = result.job.symbol.toLowerCase().replace(/[^a-z0-9._-]/g, "_");
+  if (format === "markdown" || format === "md") {
     const md =
       result.markdown ??
       (result.report ? buildReportMarkdown(result.report) : "");
@@ -39,7 +41,29 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": "text/markdown; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${result.job.symbol.toLowerCase()}-research-report.md"`,
+        "Content-Disposition": `attachment; filename="${safeBase}-research-report.md"`,
+      },
+    });
+  }
+
+  if (format === "pdf" && result.report) {
+    const pdfBuffer = buildReportPdfBuffer(result.report, result.stageRuns);
+    return new NextResponse(new Uint8Array(pdfBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${safeBase}-research-report.pdf"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  if (format === "json") {
+    return new NextResponse(JSON.stringify(result, null, 2), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${safeBase}-research-report.json"`,
       },
     });
   }

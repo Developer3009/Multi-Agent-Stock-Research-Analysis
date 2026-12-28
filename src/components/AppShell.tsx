@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Check, Pencil, User, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ResearchCopilot } from "@/components/ResearchCopilot";
 import { useStockMind } from "@/context/StockMindContext";
 
 interface WorkspaceShellProps {
@@ -242,6 +243,7 @@ export function WorkspaceShell({
           </span>
         </div>
       </footer>
+      <ResearchCopilot />
     </div>
   );
 }

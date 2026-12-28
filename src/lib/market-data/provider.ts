@@ -20,6 +20,8 @@ import {
 } from "@/lib/db";
 import { pingRedis } from "@/lib/redis";
 import {
+  isGeminiEnabled,
+  isGroqEnabled,
   isHermesCliEnabled,
   isNvidiaNimEnabled,
 } from "@/lib/agents/llm-adapter";
@@ -27,6 +29,7 @@ import { normalizeCurrencyCode } from "@/lib/format";
 import { buildReportMarkdown } from "@/lib/markdown-report";
 import { computeMlForecast } from "@/lib/ml-forecast";
 import { resolveUserDailyQuotaLimit } from "@/lib/validate";
+import { tagNewsEvent } from "@/lib/validation";
 import {
   fetchSecCompanySnapshot,
   getSecTickerDirectory,
@@ -83,6 +86,74 @@ const MAX_ALPHA_VANTAGE_CALLS_PER_DAY = Number(
   process.env.MAX_ALPHA_VANTAGE_CALLS_PER_DAY || "20"
 );
 
+// Single-flight request coalescing + 60s HTTP 429 circuit breaker (inspired by Shoaib-Siddiq)
+const inFlightRequests = new Map<string, Promise<StockDetailPayload>>();
+const circuitOpenUntil = new Map<string, number>();
+
+export function isCircuitOpen(provider: string): boolean {
+  const until = circuitOpenUntil.get(provider);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    circuitOpenUntil.delete(provider);
+    return false;
+  }
+  return true;
+}
+
+export function tripCircuitBreaker(provider: string, cooldownMs = 60_000): void {
+  circuitOpenUntil.set(provider, Date.now() + cooldownMs);
+}
+
+async function fetchGoogleNewsRss(symbol: string, companyName: string): Promise<NewsItem[]> {
+  if (isCircuitOpen("google_news_rss")) return [];
+  try {
+    const isIndia = symbol.endsWith(".NS") || symbol.endsWith(".BO");
+    const q = `${companyName || symbol} stock ${isIndia ? "NSE" : ""}`.trim();
+    const hl = isIndia ? "en-IN&gl=IN&ceid=IN:en" : "en-US&gl=US&ceid=US:en";
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=${hl}`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; LucidTradeAI/1.0)" },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (res.status === 429) {
+      tripCircuitBreaker("google_news_rss");
+      return [];
+    }
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const items: NewsItem[] = [];
+    const itemMatches = xml.matchAll(/<item>([\s\S]*?)<\/item>/g);
+    const seen = new Set<string>();
+    for (const match of itemMatches) {
+      if (items.length >= 6) break;
+      const block = match[1];
+      const title = block.match(/<title>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/title>/)?.[1]?.trim() ?? "";
+      const link = block.match(/<link>([\s\S]*?)<\/link>/)?.[1]?.trim() ?? "";
+      const pubDate = block.match(/<pubDate>([\s\S]*?)<\/pubDate>/)?.[1]?.trim() ?? "";
+      const source = block.match(/<source[^>]*>([\s\S]*?)<\/source>/)?.[1]?.trim() ?? "Google News";
+      if (!title || !link || seen.has(title.toLowerCase())) continue;
+      seen.add(title.toLowerCase());
+      const sent = analyzeHeadlineSentiment(title);
+      const publishedAt = pubDate && Number.isFinite(Date.parse(pubDate))
+        ? new Date(Date.parse(pubDate)).toISOString()
+        : new Date().toISOString();
+      items.push({
+        id: crypto.createHash("sha256").update(link).digest("hex").slice(0, 12),
+        title,
+        publisher: source,
+        publishedAt,
+        url: link,
+        sentiment: sent.sentiment,
+        sentimentScore: sent.sentimentScore,
+        eventTag: tagNewsEvent(title),
+      });
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
 export async function getProviderStatus(): Promise<ProviderStatus> {
   let alphaVantageCallsToday = 0;
   try {
@@ -97,12 +168,18 @@ export async function getProviderStatus(): Promise<ProviderStatus> {
     yahooFinance: true,
     alphaVantageConfigured: Boolean(process.env.ALPHA_VANTAGE_API_KEY?.trim()),
     finnhubConfigured: Boolean(process.env.FINNHUB_API_KEY?.trim()),
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    geminiConfigured: isGeminiEnabled(),
+    groqConfigured: isGroqEnabled(),
     openaiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
     hermesCliConfigured: isHermesCliEnabled(),
     nvidiaNimConfigured: isNvidiaNimEnabled(),
     llmModel:
-      process.env.LLM_MODEL?.trim() || "nvidia/nemotron-3.5-lightning-30b-a3b",
+      process.env.LLM_MODEL?.trim() ||
+      (isGroqEnabled()
+        ? process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-20b"
+        : isGeminiEnabled()
+          ? process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash-lite"
+          : "nvidia/nemotron-3.5-lightning-30b-a3b"),
     googleOAuthConfigured: Boolean(
       process.env.GOOGLE_CLIENT_ID?.trim() &&
         process.env.GOOGLE_CLIENT_SECRET?.trim()
@@ -309,13 +386,28 @@ async function fetchYahooStock(
     updatedAt: new Date().toISOString(),
   };
 
-  const news = await fetchYahooNews(symbol, seedProfile.symbol);
+  const yahooNews = await fetchYahooNews(symbol, seedProfile.symbol);
+  const taggedYahooNews = yahooNews.map((n) => ({
+    ...n,
+    eventTag: n.eventTag ?? tagNewsEvent(n.title),
+  }));
+  const rssNews =
+    taggedYahooNews.length === 0
+      ? await fetchGoogleNewsRss(upperSymbol, quote.name)
+      : [];
+  const news = taggedYahooNews.length > 0 ? taggedYahooNews : rssNews;
 
   return {
     quote,
     bars,
     fundamentals: seedProfile.fundamentals,
-    news: news.length > 0 ? news : buildSimulatedNews(seedProfile),
+    news:
+      news.length > 0
+        ? news
+        : buildSimulatedNews(seedProfile).map((n) => ({
+            ...n,
+            eventTag: tagNewsEvent(n.title),
+          })),
   };
 }
 
@@ -622,6 +714,28 @@ export async function getStockAnalysisPayload(
   const cacheKey = `${mode}:${symbol}:${timeframe}:${new Date()
     .toISOString()
     .slice(0, 10)}`;
+
+  // Single-flight request coalescing prevents thundering-herd upstream fetches
+  const existingFlight = inFlightRequests.get(cacheKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
+
+  const flight = fetchStockAnalysisPayloadInternal(symbol, timeframe, mode, cacheKey);
+  inFlightRequests.set(cacheKey, flight);
+  try {
+    return await flight;
+  } finally {
+    inFlightRequests.delete(cacheKey);
+  }
+}
+
+async function fetchStockAnalysisPayloadInternal(
+  symbol: string,
+  timeframe: Timeframe,
+  mode: ProviderMode,
+  cacheKey: string
+): Promise<StockDetailPayload> {
 
   try {
     const cached = await getCachedMarketPayload(cacheKey);

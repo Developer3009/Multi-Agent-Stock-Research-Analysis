@@ -235,7 +235,101 @@ function initSqliteSchema(db: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version TEXT PRIMARY KEY,
+      description TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS prediction_history (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      job_id TEXT REFERENCES research_jobs(id) ON DELETE SET NULL,
+      symbol TEXT NOT NULL,
+      baseline_price REAL NOT NULL,
+      signal_bias TEXT NOT NULL,
+      composite_score INTEGER NOT NULL,
+      horizon_days INTEGER NOT NULL DEFAULT 20,
+      created_at TEXT NOT NULL,
+      evaluated_at TEXT,
+      actual_price REAL,
+      actual_return_pct REAL,
+      directional_hit INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_prediction_history_user ON prediction_history(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS simulation_scenarios (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      symbol TEXT NOT NULL,
+      inputs_json TEXT NOT NULL,
+      result_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_simulation_scenarios_user ON simulation_scenarios(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS assistant_messages (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      symbol TEXT,
+      role TEXT NOT NULL,
+      intent TEXT,
+      content TEXT NOT NULL,
+      engine TEXT,
+      evidence_ids_json TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_assistant_messages_user ON assistant_messages(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS telemetry_runs (
+      id TEXT PRIMARY KEY,
+      job_id TEXT,
+      symbol TEXT NOT NULL,
+      engine TEXT NOT NULL,
+      model TEXT NOT NULL,
+      wall_time_ms REAL NOT NULL DEFAULT 0,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      estimated_cost_usd REAL NOT NULL DEFAULT 0,
+      cache_hit INTEGER NOT NULL DEFAULT 0,
+      retries_used INTEGER NOT NULL DEFAULT 0,
+      llm_calls INTEGER NOT NULL DEFAULT 0,
+      fallback_calls INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'COMPLETED',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_telemetry_runs_created ON telemetry_runs(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
   `);
+
+  const nowIso = new Date().toISOString();
+  const migrations: Array<[string, string]> = [
+    ["001_baseline_core", "Users, sessions, saved_stocks, research_jobs, agent_runs, source_documents, research_reports, market_cache, user_settings, quotas, audit_logs"],
+    ["002_intelligence_and_accountability", "prediction_history and simulation_scenarios tables"],
+    ["003_copilot_and_telemetry", "assistant_messages and telemetry_runs tables"],
+    ["004_password_reset_tokens", "Single-use SHA-256 password_reset_tokens table"],
+  ];
+  const migStmt = db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)"
+  );
+  for (const [ver, desc] of migrations) {
+    migStmt.run(ver, desc, nowIso);
+  }
 
   const userCols = db.prepare("PRAGMA table_info(users)").all() as Array<{
     name: string;
@@ -428,7 +522,101 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     );
 
     CREATE INDEX IF NOT EXISTS idx_audit_logs_user ON audit_logs(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version TEXT PRIMARY KEY,
+      description TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS prediction_history (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      job_id TEXT REFERENCES research_jobs(id) ON DELETE SET NULL,
+      symbol TEXT NOT NULL,
+      baseline_price DOUBLE PRECISION NOT NULL,
+      signal_bias TEXT NOT NULL,
+      composite_score INTEGER NOT NULL,
+      horizon_days INTEGER NOT NULL DEFAULT 20,
+      created_at TEXT NOT NULL,
+      evaluated_at TEXT,
+      actual_price DOUBLE PRECISION,
+      actual_return_pct DOUBLE PRECISION,
+      directional_hit INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_prediction_history_user ON prediction_history(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS simulation_scenarios (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      symbol TEXT NOT NULL,
+      inputs_json TEXT NOT NULL,
+      result_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_simulation_scenarios_user ON simulation_scenarios(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS assistant_messages (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      symbol TEXT,
+      role TEXT NOT NULL,
+      intent TEXT,
+      content TEXT NOT NULL,
+      engine TEXT,
+      evidence_ids_json TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_assistant_messages_user ON assistant_messages(user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS telemetry_runs (
+      id TEXT PRIMARY KEY,
+      job_id TEXT,
+      symbol TEXT NOT NULL,
+      engine TEXT NOT NULL,
+      model TEXT NOT NULL,
+      wall_time_ms DOUBLE PRECISION NOT NULL DEFAULT 0,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      estimated_cost_usd DOUBLE PRECISION NOT NULL DEFAULT 0,
+      cache_hit INTEGER NOT NULL DEFAULT 0,
+      retries_used INTEGER NOT NULL DEFAULT 0,
+      llm_calls INTEGER NOT NULL DEFAULT 0,
+      fallback_calls INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'COMPLETED',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_telemetry_runs_created ON telemetry_runs(created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
   `);
+
+  const nowIso = new Date().toISOString();
+  const migrations: Array<[string, string]> = [
+    ["001_baseline_core", "Users, sessions, saved_stocks, research_jobs, agent_runs, source_documents, research_reports, market_cache, user_settings, quotas, audit_logs"],
+    ["002_intelligence_and_accountability", "prediction_history and simulation_scenarios tables"],
+    ["003_copilot_and_telemetry", "assistant_messages and telemetry_runs tables"],
+    ["004_password_reset_tokens", "Single-use SHA-256 password_reset_tokens table"],
+  ];
+  for (const [ver, desc] of migrations) {
+    await pool.query(
+      "INSERT INTO schema_migrations (version, description, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+      [ver, desc, nowIso]
+    );
+  }
 }
 
 function getSqliteDb(): DatabaseSync {
@@ -1462,4 +1650,462 @@ export async function incrementProviderQuota(
 
   if (redisCount !== null) return redisCount;
   return getProviderQuotaCount(provider);
+}
+
+// ============================================================
+// Intelligence Layer: Prediction Accountability & Scenarios
+// ============================================================
+
+export interface DbPredictionRow {
+  id: string;
+  user_id: string;
+  job_id: string | null;
+  symbol: string;
+  baseline_price: number;
+  signal_bias: string;
+  composite_score: number;
+  horizon_days: number;
+  created_at: string;
+  evaluated_at: string | null;
+  actual_price: number | null;
+  actual_return_pct: number | null;
+  directional_hit: number | null;
+}
+
+export async function recordPredictionSnapshot(params: {
+  userId: string;
+  jobId: string | null;
+  symbol: string;
+  baselinePrice: number;
+  signalBias: string;
+  compositeScore: number;
+  horizonDays?: number;
+}): Promise<string> {
+  const id = `pred_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO prediction_history (id, user_id, job_id, symbol, baseline_price, signal_bias, composite_score, horizon_days, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      params.userId,
+      params.jobId,
+      params.symbol.toUpperCase(),
+      params.baselinePrice,
+      params.signalBias,
+      Math.round(params.compositeScore),
+      params.horizonDays ?? 20,
+      now,
+    ]
+  );
+  return id;
+}
+
+export async function listUserPredictions(
+  userId: string,
+  limit = 100
+): Promise<DbPredictionRow[]> {
+  return queryAll<DbPredictionRow>(
+    "SELECT * FROM prediction_history WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+    [userId, Math.min(200, Math.max(1, limit))]
+  );
+}
+
+export async function updatePredictionEvaluation(params: {
+  id: string;
+  userId: string;
+  actualPrice: number;
+  actualReturnPct: number;
+  directionalHit: boolean | null;
+}): Promise<boolean> {
+  const now = new Date().toISOString();
+  const hitVal =
+    params.directionalHit === null ? null : params.directionalHit ? 1 : 0;
+  const changes = await execute(
+    `UPDATE prediction_history
+     SET evaluated_at = ?, actual_price = ?, actual_return_pct = ?, directional_hit = ?
+     WHERE id = ? AND user_id = ?`,
+    [now, params.actualPrice, params.actualReturnPct, hitVal, params.id, params.userId]
+  );
+  return changes > 0;
+}
+
+export interface DbScenarioRow {
+  id: string;
+  user_id: string;
+  symbol: string;
+  inputs_json: string;
+  result_json: string;
+  created_at: string;
+}
+
+export async function saveScenarioSimulation(params: {
+  userId: string;
+  symbol: string;
+  inputs: Record<string, unknown>;
+  result: Record<string, unknown>;
+}): Promise<string> {
+  const id = `scen_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO simulation_scenarios (id, user_id, symbol, inputs_json, result_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      params.userId,
+      params.symbol.toUpperCase(),
+      JSON.stringify(params.inputs),
+      JSON.stringify(params.result),
+      now,
+    ]
+  );
+  return id;
+}
+
+export async function listUserScenarios(
+  userId: string,
+  limit = 20
+): Promise<DbScenarioRow[]> {
+  return queryAll<DbScenarioRow>(
+    "SELECT * FROM simulation_scenarios WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+    [userId, Math.min(100, Math.max(1, limit))]
+  );
+}
+
+// ============================================================
+// Research Copilot Conversation History
+// ============================================================
+
+export interface DbAssistantMessageRow {
+  id: string;
+  user_id: string;
+  symbol: string | null;
+  role: "user" | "assistant";
+  intent: string | null;
+  content: string;
+  engine: string | null;
+  evidence_ids_json: string | null;
+  created_at: string;
+}
+
+export async function saveAssistantMessage(params: {
+  userId: string;
+  symbol: string | null;
+  role: "user" | "assistant";
+  intent?: string | null;
+  content: string;
+  engine?: string | null;
+  evidenceIds?: string[];
+}): Promise<string> {
+  const id = `msg_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO assistant_messages (id, user_id, symbol, role, intent, content, engine, evidence_ids_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      params.userId,
+      params.symbol ? params.symbol.toUpperCase() : null,
+      params.role,
+      params.intent ?? null,
+      params.content,
+      params.engine ?? null,
+      JSON.stringify(params.evidenceIds ?? []),
+      now,
+    ]
+  );
+  return id;
+}
+
+export async function listAssistantMessages(
+  userId: string,
+  symbol?: string | null,
+  limit = 40
+): Promise<DbAssistantMessageRow[]> {
+  if (symbol?.trim()) {
+    return queryAll<DbAssistantMessageRow>(
+      "SELECT * FROM assistant_messages WHERE user_id = ? AND symbol = ? ORDER BY created_at ASC LIMIT ?",
+      [userId, symbol.trim().toUpperCase(), Math.min(100, Math.max(1, limit))]
+    );
+  }
+  return queryAll<DbAssistantMessageRow>(
+    "SELECT * FROM assistant_messages WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+    [userId, Math.min(100, Math.max(1, limit))]
+  );
+}
+
+export async function clearAssistantMessages(
+  userId: string,
+  symbol?: string | null
+): Promise<number> {
+  if (symbol?.trim()) {
+    return execute(
+      "DELETE FROM assistant_messages WHERE user_id = ? AND symbol = ?",
+      [userId, symbol.trim().toUpperCase()]
+    );
+  }
+  return execute("DELETE FROM assistant_messages WHERE user_id = ?", [userId]);
+}
+
+// ============================================================
+// Telemetry & Admin Governance Queries
+// ============================================================
+
+export async function recordTelemetryRun(params: {
+  jobId: string | null;
+  symbol: string;
+  engine: string;
+  model: string;
+  wallTimeMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  cacheHit: boolean;
+  retriesUsed: number;
+  llmCalls: number;
+  fallbackCalls: number;
+  status: string;
+}): Promise<void> {
+  const id = `tel_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO telemetry_runs (id, job_id, symbol, engine, model, wall_time_ms, input_tokens, output_tokens, estimated_cost_usd, cache_hit, retries_used, llm_calls, fallback_calls, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      params.jobId,
+      params.symbol.toUpperCase(),
+      params.engine,
+      params.model,
+      params.wallTimeMs,
+      Math.round(params.inputTokens),
+      Math.round(params.outputTokens),
+      params.estimatedCostUsd,
+      params.cacheHit ? 1 : 0,
+      Math.round(params.retriesUsed),
+      Math.round(params.llmCalls),
+      Math.round(params.fallbackCalls),
+      params.status,
+      now,
+    ]
+  );
+}
+
+export async function listRecentTelemetryRuns(limit = 50): Promise<
+  Array<{
+    id: string;
+    jobId: string | null;
+    symbol: string;
+    engine: string;
+    model: string;
+    wallTimeMs: number;
+    inputTokens: number;
+    outputTokens: number;
+    estimatedCostUsd: number;
+    cacheHit: boolean;
+    retriesUsed: number;
+    llmCalls: number;
+    fallbackCalls: number;
+    status: string;
+    createdAt: string;
+  }>
+> {
+  const rows = await queryAll<{
+    id: string;
+    job_id: string | null;
+    symbol: string;
+    engine: string;
+    model: string;
+    wall_time_ms: number;
+    input_tokens: number;
+    output_tokens: number;
+    estimated_cost_usd: number;
+    cache_hit: number;
+    retries_used: number;
+    llm_calls: number;
+    fallback_calls: number;
+    status: string;
+    created_at: string;
+  }>(
+    "SELECT * FROM telemetry_runs ORDER BY created_at DESC LIMIT ?",
+    [Math.min(200, Math.max(1, limit))]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    jobId: r.job_id,
+    symbol: r.symbol,
+    engine: r.engine,
+    model: r.model,
+    wallTimeMs: Number(r.wall_time_ms),
+    inputTokens: Number(r.input_tokens),
+    outputTokens: Number(r.output_tokens),
+    estimatedCostUsd: Number(r.estimated_cost_usd),
+    cacheHit: Number(r.cache_hit) === 1,
+    retriesUsed: Number(r.retries_used),
+    llmCalls: Number(r.llm_calls),
+    fallbackCalls: Number(r.fallback_calls),
+    status: r.status,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function listAppliedMigrations(): Promise<
+  Array<{ version: string; description: string; applied_at: string }>
+> {
+  return queryAll<{ version: string; description: string; applied_at: string }>(
+    "SELECT version, description, applied_at FROM schema_migrations ORDER BY version ASC"
+  );
+}
+
+export async function getAdminOverviewStats(): Promise<{
+  databaseKind: "postgres" | "sqlite";
+  counts: Record<string, number>;
+  migrations: Array<{ version: string; description: string; applied_at: string }>;
+  quotasToday: Array<{ provider: string; call_count: number }>;
+  topTickers: Array<{ symbol: string; count: number }>;
+}> {
+  const safeCount = async (table: string): Promise<number> => {
+    const allowed = new Set([
+      "users",
+      "sessions",
+      "research_jobs",
+      "research_reports",
+      "source_documents",
+      "saved_stocks",
+      "prediction_history",
+      "simulation_scenarios",
+      "assistant_messages",
+      "telemetry_runs",
+      "audit_logs",
+    ]);
+    if (!allowed.has(table)) return 0;
+    const row = await queryOne<{ cnt: number | string }>(
+      `SELECT COUNT(*) as cnt FROM ${table}`
+    );
+    return Number(row?.cnt ?? 0);
+  };
+
+  const today = new Date().toISOString().slice(0, 10);
+  const [
+    users,
+    sessions,
+    research_jobs,
+    research_reports,
+    source_documents,
+    saved_stocks,
+    prediction_history,
+    simulation_scenarios,
+    assistant_messages,
+    telemetry_runs,
+    audit_logs,
+    migrations,
+    quotasToday,
+    topTickers,
+  ] = await Promise.all([
+    safeCount("users"),
+    safeCount("sessions"),
+    safeCount("research_jobs"),
+    safeCount("research_reports"),
+    safeCount("source_documents"),
+    safeCount("saved_stocks"),
+    safeCount("prediction_history"),
+    safeCount("simulation_scenarios"),
+    safeCount("assistant_messages"),
+    safeCount("telemetry_runs"),
+    safeCount("audit_logs"),
+    listAppliedMigrations(),
+    queryAll<{ provider: string; call_count: number | string }>(
+      "SELECT provider, call_count FROM provider_quota_usage WHERE usage_date = ?",
+      [today]
+    ),
+    queryAll<{ symbol: string; cnt: number | string }>(
+      "SELECT symbol, COUNT(*) as cnt FROM research_jobs GROUP BY symbol ORDER BY cnt DESC LIMIT 10"
+    ),
+  ]);
+
+  return {
+    databaseKind: isPostgresConfigured() ? "postgres" : "sqlite",
+    counts: {
+      users,
+      sessions,
+      research_jobs,
+      research_reports,
+      source_documents,
+      saved_stocks,
+      prediction_history,
+      simulation_scenarios,
+      assistant_messages,
+      telemetry_runs,
+      audit_logs,
+    },
+    migrations,
+    quotasToday: quotasToday.map((q) => ({
+      provider: q.provider,
+      call_count: Number(q.call_count),
+    })),
+    topTickers: topTickers.map((t) => ({
+      symbol: t.symbol,
+      count: Number(t.cnt),
+    })),
+  };
+}
+
+// ============================================================
+// Single-Use Password Reset Tokens
+// ============================================================
+
+export async function createPasswordResetToken(params: {
+  userId: string;
+  tokenHash: string;
+  ttlMinutes?: number;
+}): Promise<{ id: string; expiresAt: string }> {
+  const id = `prt_${crypto.randomBytes(6).toString("hex")}`;
+  const now = Date.now();
+  const expiresAt = new Date(now + (params.ttlMinutes ?? 30) * 60 * 1000).toISOString();
+
+  await execute(
+    "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+    [new Date(now).toISOString(), params.userId]
+  );
+
+  await execute(
+    `INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    [id, params.userId, params.tokenHash, expiresAt, new Date(now).toISOString()]
+  );
+  return { id, expiresAt };
+}
+
+export async function consumePasswordResetToken(params: {
+  tokenHash: string;
+  newPasswordHash: string;
+}): Promise<{ ok: true; userId: string } | { ok: false; reason: string }> {
+  const nowIso = new Date().toISOString();
+  const row = await queryOne<{
+    id: string;
+    user_id: string;
+    expires_at: string;
+    used_at: string | null;
+  }>(
+    "SELECT id, user_id, expires_at, used_at FROM password_reset_tokens WHERE token_hash = ?",
+    [params.tokenHash]
+  );
+  if (!row) return { ok: false, reason: "Invalid or expired reset token." };
+  if (row.used_at) return { ok: false, reason: "Reset token has already been used." };
+  if (row.expires_at < nowIso) return { ok: false, reason: "Reset token has expired." };
+
+  const consumed = await execute(
+    "UPDATE password_reset_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL",
+    [nowIso, row.id]
+  );
+  if (consumed === 0) {
+    return { ok: false, reason: "Reset token has already been used." };
+  }
+
+  await execute("UPDATE users SET password_hash = ? WHERE id = ?", [
+    params.newPasswordHash,
+    row.user_id,
+  ]);
+  await revokeAllUserSessions(row.user_id);
+  return { ok: true, userId: row.user_id };
 }
