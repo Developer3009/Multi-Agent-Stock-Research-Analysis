@@ -23,6 +23,8 @@ import {
   Search,
 } from "lucide-react";
 import { WorkspaceShell } from "@/components/AppShell";
+import { EvidenceExplorer } from "@/components/EvidenceExplorer";
+import { FinancialStatementsSection } from "@/components/FinancialStatementsSection";
 import {
   AboutAndPeersCard,
   type DockTab,
@@ -953,6 +955,7 @@ function ReportContent() {
               ============================================================== */}
           {activeTab === "valuation" && (
             <div role="tabpanel" className="flex flex-col gap-6 lucid-fade-in">
+              <FinancialStatementsSection data={data} />
               <ReverseDcfCard data={data} />
               <DcfLabSection data={data} />
               <FinancialHealthSection data={data} />
@@ -1095,6 +1098,8 @@ function ReportContent() {
               </section>
 
               <EventsAndSourcesCard data={data} />
+
+              <EvidenceExplorer jobId={jobId} data={data} />
 
               {stageRuns.length > 0 && (
                 <section className="p-6 rounded-2xl bg-[#121821] border border-[#273244] flex flex-col gap-4">

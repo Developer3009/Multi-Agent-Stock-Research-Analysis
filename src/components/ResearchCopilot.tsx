@@ -82,10 +82,19 @@ export function ResearchCopilot() {
     setMessages((prev) => [...prev, { id: tempId, role: "user", content: q }]);
 
     try {
+      const currentTab =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("tab") ??
+            window.location.pathname.replace("/", "")
+          : undefined;
       const res = await fetch("/api/v1/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, symbol: selectedTicker }),
+        body: JSON.stringify({
+          question: q,
+          symbol: selectedTicker,
+          activeSection: currentTab || "overview",
+        }),
       });
       const json = (await res.json()) as {
         error?: { message?: string } | string;

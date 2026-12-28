@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { WorkspaceShell } from "@/components/AppShell";
+import { HistoryOperationsPanel } from "@/components/HistoryOperationsPanel";
 import { useStockMind } from "@/context/StockMindContext";
 
 export default function HistoryWatchlistPage() {
@@ -216,6 +217,8 @@ export default function HistoryWatchlistPage() {
           </table>
         </div>
       </section>
+
+      <HistoryOperationsPanel history={history} />
     </WorkspaceShell>
   );
 }

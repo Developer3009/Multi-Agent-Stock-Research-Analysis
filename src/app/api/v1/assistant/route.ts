@@ -69,6 +69,7 @@ export async function POST(request: NextRequest) {
   const parsed = await parseJsonBody<{
     question?: string;
     symbol?: string;
+    activeSection?: string;
   }>(request);
   if (!parsed.ok) {
     return createApiErrorResponse({
@@ -93,7 +94,11 @@ export async function POST(request: NextRequest) {
     ? await getStockAnalysisPayload(symbol, "1Y", mode).catch(() => null)
     : null;
 
-  const reply = await answerCopilotQuestion({ question, payload });
+  const reply = await answerCopilotQuestion({
+    question,
+    payload,
+    activeSection: parsed.data.activeSection,
+  });
 
   await saveAssistantMessage({
     userId: user.id,

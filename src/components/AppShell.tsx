@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/report", label: "Report" },
   { href: "/compare", label: "Compare" },
+  { href: "/lab", label: "Lab" },
   { href: "/history", label: "History & Watchlist" },
   { href: "/settings", label: "Settings" },
 ];

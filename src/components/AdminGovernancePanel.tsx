@@ -110,6 +110,28 @@ export function AdminGovernancePanel() {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            {[
+              { label: "Queued Jobs", key: "research_job_queue" },
+              { label: "Snapshots", key: "research_snapshots" },
+              { label: "Evidence Claims", key: "evidence_claims" },
+              { label: "Backtests / Portfolios", pair: ["backtest_runs", "portfolios"] as const },
+              { label: "Alert Rules / Events", pair: ["alert_rules", "alert_events"] as const },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="px-3 py-2.5 rounded-xl bg-[#171F2B]/70 border border-[#273244]/70"
+              >
+                <div className="text-[10.5px] text-[#94A3B8]">{item.label}</div>
+                <div className="font-mono text-[14px] font-bold text-[#CBD5E1] tabular-nums">
+                  {"pair" in item && item.pair
+                    ? `${data.counts[item.pair[0]] ?? 0} / ${data.counts[item.pair[1]] ?? 0}`
+                    : data.counts[item.key] ?? 0}
+                </div>
+              </div>
+            ))}
+          </div>
+
           {data.evaluation && (
             <div className="p-4 rounded-xl bg-[#064E3B]/40 border border-[#34D399]/40 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[#34D399] font-bold text-[13px]">

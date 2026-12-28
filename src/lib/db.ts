@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { Pool } from "pg";
+import { ADVANCED_MIGRATIONS, getMigrationByVersion } from "@/lib/migrations";
 import {
   deleteRedisByPrefix,
   getRedisDailyQuota,
@@ -331,6 +332,16 @@ function initSqliteSchema(db: DatabaseSync): void {
     migStmt.run(ver, desc, nowIso);
   }
 
+  for (const mig of ADVANCED_MIGRATIONS) {
+    const exists = db
+      .prepare("SELECT version FROM schema_migrations WHERE version = ?")
+      .get(mig.version) as { version: string } | undefined;
+    if (!exists) {
+      db.exec(mig.sqliteUp);
+      migStmt.run(mig.version, mig.description, nowIso);
+    }
+  }
+
   const userCols = db.prepare("PRAGMA table_info(users)").all() as Array<{
     name: string;
   }>;
@@ -616,6 +627,20 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       "INSERT INTO schema_migrations (version, description, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
       [ver, desc, nowIso]
     );
+  }
+
+  for (const mig of ADVANCED_MIGRATIONS) {
+    const existing = await pool.query(
+      "SELECT version FROM schema_migrations WHERE version = $1",
+      [mig.version]
+    );
+    if (existing.rowCount === 0) {
+      await pool.query(mig.postgresUp);
+      await pool.query(
+        "INSERT INTO schema_migrations (version, description, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+        [mig.version, mig.description, nowIso]
+      );
+    }
   }
 }
 
@@ -1977,6 +2002,15 @@ export async function getAdminOverviewStats(): Promise<{
       "assistant_messages",
       "telemetry_runs",
       "audit_logs",
+      "research_job_queue",
+      "research_snapshots",
+      "evidence_claims",
+      "alert_rules",
+      "alert_events",
+      "portfolios",
+      "portfolio_holdings",
+      "backtest_runs",
+      "corporate_events",
     ]);
     if (!allowed.has(table)) return 0;
     const row = await queryOne<{ cnt: number | string }>(
@@ -1998,6 +2032,15 @@ export async function getAdminOverviewStats(): Promise<{
     assistant_messages,
     telemetry_runs,
     audit_logs,
+    research_job_queue,
+    research_snapshots,
+    evidence_claims,
+    alert_rules,
+    alert_events,
+    portfolios,
+    portfolio_holdings,
+    backtest_runs,
+    corporate_events,
     migrations,
     quotasToday,
     topTickers,
@@ -2013,6 +2056,15 @@ export async function getAdminOverviewStats(): Promise<{
     safeCount("assistant_messages"),
     safeCount("telemetry_runs"),
     safeCount("audit_logs"),
+    safeCount("research_job_queue"),
+    safeCount("research_snapshots"),
+    safeCount("evidence_claims"),
+    safeCount("alert_rules"),
+    safeCount("alert_events"),
+    safeCount("portfolios"),
+    safeCount("portfolio_holdings"),
+    safeCount("backtest_runs"),
+    safeCount("corporate_events"),
     listAppliedMigrations(),
     queryAll<{ provider: string; call_count: number | string }>(
       "SELECT provider, call_count FROM provider_quota_usage WHERE usage_date = ?",
@@ -2037,6 +2089,15 @@ export async function getAdminOverviewStats(): Promise<{
       assistant_messages,
       telemetry_runs,
       audit_logs,
+      research_job_queue,
+      research_snapshots,
+      evidence_claims,
+      alert_rules,
+      alert_events,
+      portfolios,
+      portfolio_holdings,
+      backtest_runs,
+      corporate_events,
     },
     migrations,
     quotasToday: quotasToday.map((q) => ({
@@ -2108,4 +2169,628 @@ export async function consumePasswordResetToken(params: {
   ]);
   await revokeAllUserSessions(row.user_id);
   return { ok: true, userId: row.user_id };
+}
+
+// ============================================================
+// Reversible Migrations Helper (005–008)
+// ============================================================
+
+export async function rollbackMigration(version: string): Promise<boolean> {
+  const mig = getMigrationByVersion(version);
+  if (!mig) return false;
+  if (isPostgresConfigured()) {
+    const pool = await getPgPool();
+    await pool.query(mig.postgresDown);
+    await pool.query("DELETE FROM schema_migrations WHERE version = $1", [version]);
+    return true;
+  }
+  const db = getSqliteDb();
+  db.exec(mig.sqliteDown);
+  db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+  return true;
+}
+
+export async function reapplyMigration(version: string): Promise<boolean> {
+  const mig = getMigrationByVersion(version);
+  if (!mig) return false;
+  const nowIso = new Date().toISOString();
+  if (isPostgresConfigured()) {
+    const pool = await getPgPool();
+    await pool.query(mig.postgresUp);
+    await pool.query(
+      "INSERT INTO schema_migrations (version, description, applied_at) VALUES ($1, $2, $3) ON CONFLICT (version) DO NOTHING",
+      [mig.version, mig.description, nowIso]
+    );
+    return true;
+  }
+  const db = getSqliteDb();
+  db.exec(mig.sqliteUp);
+  db.prepare(
+    "INSERT OR IGNORE INTO schema_migrations (version, description, applied_at) VALUES (?, ?, ?)"
+  ).run(mig.version, mig.description, nowIso);
+  return true;
+}
+
+// ============================================================
+// Shared Research Snapshots & Persistent Job Queue
+// ============================================================
+
+export type QueueJobStatus =
+  | "QUEUED"
+  | "RUNNING"
+  | "RETRYING"
+  | "COMPLETED"
+  | "PARTIAL"
+  | "FAILED"
+  | "ARCHIVED";
+
+export interface DbSnapshotRow {
+  id: string;
+  symbol: string;
+  timeframe: string;
+  provider: string;
+  currency: string;
+  exchange: string;
+  adjusted_status: string;
+  data_as_of: string;
+  snapshot_hash: string;
+  payload_json: string;
+  fallback_used: number;
+  fallback_reason: string | null;
+  created_at: string;
+}
+
+export interface DbJobQueueRow {
+  job_id: string;
+  user_id: string;
+  symbol: string;
+  timeframe: string;
+  question: string | null;
+  include_filings: number;
+  mode: string;
+  idempotency_key: string | null;
+  status: QueueJobStatus;
+  snapshot_id: string | null;
+  completed_stages_json: string;
+  attempts: number;
+  max_attempts: number;
+  recovery_attempts: number;
+  last_error: string | null;
+  locked_at: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export async function saveResearchSnapshot(params: {
+  symbol: string;
+  timeframe: string;
+  payload: StockDetailPayload;
+  fallbackUsed?: boolean;
+  fallbackReason?: string | null;
+}): Promise<{ id: string; snapshotHash: string }> {
+  const payloadJson = JSON.stringify(params.payload);
+  const snapshotHash = crypto.createHash("sha256").update(payloadJson).digest("hex");
+  const id = `snap_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO research_snapshots (id, symbol, timeframe, provider, currency, exchange, adjusted_status, data_as_of, snapshot_hash, payload_json, fallback_used, fallback_reason, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'adjusted', ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      params.symbol.toUpperCase(),
+      params.timeframe,
+      params.payload.source,
+      params.payload.quote.currency,
+      params.payload.quote.exchange,
+      params.payload.dataQuality?.dataAsOf ?? params.payload.quote.updatedAt.slice(0, 10),
+      snapshotHash,
+      payloadJson,
+      params.fallbackUsed || params.payload.source === "simulated" ? 1 : 0,
+      params.fallbackReason ?? null,
+      now,
+    ]
+  );
+  return { id, snapshotHash };
+}
+
+export async function getResearchSnapshotById(id: string): Promise<DbSnapshotRow | null> {
+  return queryOne<DbSnapshotRow>("SELECT * FROM research_snapshots WHERE id = ?", [id]);
+}
+
+export async function countResearchSnapshots(): Promise<number> {
+  const row = await queryOne<{ cnt: number | string }>(
+    "SELECT COUNT(*) as cnt FROM research_snapshots"
+  );
+  return Number(row?.cnt ?? 0);
+}
+
+export async function createQueuedJob(params: {
+  jobId: string;
+  userId: string;
+  symbol: string;
+  timeframe: string;
+  question?: string | null;
+  includeFilings: boolean;
+  mode: string;
+  idempotencyKey?: string | null;
+  maxAttempts?: number;
+}): Promise<DbJobQueueRow> {
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO research_job_queue (job_id, user_id, symbol, timeframe, question, include_filings, mode, idempotency_key, status, completed_stages_json, attempts, max_attempts, recovery_attempts, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', '[]', 0, ?, 0, ?, ?)`,
+    [
+      params.jobId,
+      params.userId,
+      params.symbol.toUpperCase(),
+      params.timeframe,
+      params.question ?? null,
+      params.includeFilings ? 1 : 0,
+      params.mode,
+      params.idempotencyKey ?? null,
+      params.maxAttempts ?? 3,
+      now,
+      now,
+    ]
+  );
+  return (await getQueuedJobForUser(params.userId, params.jobId))!;
+}
+
+export async function getQueuedJobByIdempotencyKey(
+  userId: string,
+  idempotencyKey: string
+): Promise<DbJobQueueRow | null> {
+  return queryOne<DbJobQueueRow>(
+    "SELECT * FROM research_job_queue WHERE user_id = ? AND idempotency_key = ?",
+    [userId, idempotencyKey]
+  );
+}
+
+export async function getQueuedJobForUser(
+  userId: string,
+  jobId: string
+): Promise<DbJobQueueRow | null> {
+  return queryOne<DbJobQueueRow>(
+    "SELECT * FROM research_job_queue WHERE user_id = ? AND job_id = ?",
+    [userId, jobId]
+  );
+}
+
+export async function listUserQueuedJobs(
+  userId: string,
+  limit = 30
+): Promise<DbJobQueueRow[]> {
+  return queryAll<DbJobQueueRow>(
+    "SELECT * FROM research_job_queue WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+    [userId, Math.min(100, Math.max(1, limit))]
+  );
+}
+
+export async function updateQueuedJobState(params: {
+  jobId: string;
+  userId: string;
+  status: QueueJobStatus;
+  snapshotId?: string | null;
+  completedStages?: string[];
+  attempts?: number;
+  recoveryAttempts?: number;
+  lastError?: string | null;
+  completedAt?: string | null;
+}): Promise<boolean> {
+  const now = new Date().toISOString();
+  const sets: string[] = ["status = ?", "updated_at = ?"];
+  const vals: unknown[] = [params.status, now];
+
+  if (params.snapshotId !== undefined) {
+    sets.push("snapshot_id = ?");
+    vals.push(params.snapshotId);
+  }
+  if (params.completedStages !== undefined) {
+    sets.push("completed_stages_json = ?");
+    vals.push(JSON.stringify(params.completedStages));
+  }
+  if (params.attempts !== undefined) {
+    sets.push("attempts = ?");
+    vals.push(params.attempts);
+  }
+  if (params.recoveryAttempts !== undefined) {
+    sets.push("recovery_attempts = ?");
+    vals.push(params.recoveryAttempts);
+  }
+  if (params.lastError !== undefined) {
+    sets.push("last_error = ?");
+    vals.push(params.lastError);
+  }
+  if (params.completedAt !== undefined) {
+    sets.push("completed_at = ?");
+    vals.push(params.completedAt);
+  }
+  vals.push(params.jobId, params.userId);
+  const changed = await execute(
+    `UPDATE research_job_queue SET ${sets.join(", ")} WHERE job_id = ? AND user_id = ?`,
+    vals
+  );
+  return changed > 0;
+}
+
+// ============================================================
+// Claim-Level Evidence Explorer Persistence
+// ============================================================
+
+export interface DbEvidenceClaimRow {
+  id: string;
+  job_id: string;
+  user_id: string;
+  symbol: string;
+  agent_name: string;
+  statement: string;
+  metric_key: string | null;
+  supporting_value: string | null;
+  calculation_formula: string | null;
+  reporting_period: string | null;
+  verification_status: string;
+  supporting_source_ids_json: string;
+  contradicting_source_ids_json: string;
+  semantic_audit_score: number;
+  audit_note: string | null;
+  created_at: string;
+}
+
+export async function saveEvidenceClaims(
+  userId: string,
+  claims: Array<{
+    id: string;
+    jobId: string;
+    symbol: string;
+    agentName: string;
+    statement: string;
+    metricKey: string | null;
+    supportingValue: string | null;
+    calculationFormula: string | null;
+    reportingPeriod: string | null;
+    verificationStatus: string;
+    supportingSourceIds: string[];
+    contradictingSourceIds: string[];
+    semanticAuditScore: number;
+    auditNote: string;
+  }>
+): Promise<void> {
+  const now = new Date().toISOString();
+  for (const c of claims) {
+    const pk = `${c.jobId}_${c.id}`;
+    await execute(
+      `INSERT INTO evidence_claims (id, job_id, user_id, symbol, agent_name, statement, metric_key, supporting_value, calculation_formula, reporting_period, verification_status, supporting_source_ids_json, contradicting_source_ids_json, semantic_audit_score, audit_note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         statement = excluded.statement,
+         verification_status = excluded.verification_status,
+         semantic_audit_score = excluded.semantic_audit_score,
+         audit_note = excluded.audit_note`,
+      [
+        pk,
+        c.jobId,
+        userId,
+        c.symbol.toUpperCase(),
+        c.agentName,
+        c.statement,
+        c.metricKey,
+        c.supportingValue,
+        c.calculationFormula,
+        c.reportingPeriod,
+        c.verificationStatus,
+        JSON.stringify(c.supportingSourceIds),
+        JSON.stringify(c.contradictingSourceIds),
+        c.semanticAuditScore,
+        c.auditNote,
+        now,
+      ]
+    );
+  }
+}
+
+export async function listEvidenceClaimsForJob(
+  userId: string,
+  jobId: string
+): Promise<DbEvidenceClaimRow[]> {
+  return queryAll<DbEvidenceClaimRow>(
+    "SELECT * FROM evidence_claims WHERE user_id = ? AND job_id = ? ORDER BY id ASC",
+    [userId, jobId]
+  );
+}
+
+// ============================================================
+// Continuous Alerts Centre Persistence
+// ============================================================
+
+export interface DbAlertRuleRow {
+  id: string;
+  user_id: string;
+  symbol: string;
+  rule_type: string;
+  threshold: number;
+  channel: string;
+  enabled: number;
+  last_triggered_at: string | null;
+  created_at: string;
+}
+
+export interface DbAlertEventRow {
+  id: string;
+  rule_id: string | null;
+  user_id: string;
+  symbol: string;
+  severity: string;
+  title: string;
+  detail: string;
+  read_at: string | null;
+  created_at: string;
+}
+
+export async function createAlertRule(params: {
+  userId: string;
+  symbol: string;
+  ruleType: string;
+  threshold: number;
+  channel?: string;
+}): Promise<string> {
+  const id = `alr_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO alert_rules (id, user_id, symbol, rule_type, threshold, channel, enabled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+    [id, params.userId, params.symbol.toUpperCase(), params.ruleType, params.threshold, params.channel ?? "in_app", now]
+  );
+  return id;
+}
+
+export async function listUserAlertRules(userId: string): Promise<DbAlertRuleRow[]> {
+  return queryAll<DbAlertRuleRow>(
+    "SELECT * FROM alert_rules WHERE user_id = ? ORDER BY created_at DESC LIMIT 100",
+    [userId]
+  );
+}
+
+export async function deleteAlertRule(userId: string, id: string): Promise<boolean> {
+  return (await execute("DELETE FROM alert_rules WHERE user_id = ? AND id = ?", [userId, id])) > 0;
+}
+
+export async function recordAlertEvent(params: {
+  ruleId: string | null;
+  userId: string;
+  symbol: string;
+  severity: string;
+  title: string;
+  detail: string;
+}): Promise<string> {
+  const id = `ale_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO alert_events (id, rule_id, user_id, symbol, severity, title, detail, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, params.ruleId, params.userId, params.symbol.toUpperCase(), params.severity, params.title, params.detail, now]
+  );
+  if (params.ruleId) {
+    await execute("UPDATE alert_rules SET last_triggered_at = ? WHERE id = ? AND user_id = ?", [
+      now,
+      params.ruleId,
+      params.userId,
+    ]);
+  }
+  return id;
+}
+
+export async function listUserAlertEvents(userId: string, limit = 50): Promise<DbAlertEventRow[]> {
+  return queryAll<DbAlertEventRow>(
+    "SELECT * FROM alert_events WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+    [userId, Math.min(100, Math.max(1, limit))]
+  );
+}
+
+export async function markAlertEventRead(userId: string, id: string): Promise<boolean> {
+  return (
+    (await execute("UPDATE alert_events SET read_at = ? WHERE user_id = ? AND id = ?", [
+      new Date().toISOString(),
+      userId,
+      id,
+    ])) > 0
+  );
+}
+
+// ============================================================
+// Multi-Portfolio Virtual Holdings & Backtest Runs
+// ============================================================
+
+export interface DbPortfolioRow {
+  id: string;
+  user_id: string;
+  name: string;
+  base_currency: string;
+  created_at: string;
+}
+
+export interface DbPortfolioHoldingRow {
+  id: string;
+  portfolio_id: string;
+  user_id: string;
+  symbol: string;
+  name: string;
+  sector: string;
+  currency: string;
+  shares: number;
+  avg_cost: number;
+  added_at: string;
+}
+
+export async function createPortfolio(params: {
+  userId: string;
+  name: string;
+  baseCurrency?: string;
+}): Promise<string> {
+  const id = `pf_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    "INSERT INTO portfolios (id, user_id, name, base_currency, created_at) VALUES (?, ?, ?, ?, ?)",
+    [id, params.userId, params.name.trim().slice(0, 80), params.baseCurrency ?? "USD", now]
+  );
+  return id;
+}
+
+export async function listUserPortfolios(userId: string): Promise<DbPortfolioRow[]> {
+  return queryAll<DbPortfolioRow>(
+    "SELECT * FROM portfolios WHERE user_id = ? ORDER BY created_at DESC",
+    [userId]
+  );
+}
+
+export async function upsertPortfolioHolding(params: {
+  portfolioId: string;
+  userId: string;
+  symbol: string;
+  name: string;
+  sector: string;
+  currency: string;
+  shares: number;
+  avgCost: number;
+}): Promise<string> {
+  const owner = await queryOne<{ id: string }>(
+    "SELECT id FROM portfolios WHERE id = ? AND user_id = ?",
+    [params.portfolioId, params.userId]
+  );
+  if (!owner) {
+    throw new Error("Portfolio not found.");
+  }
+  const id = `ph_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO portfolio_holdings (id, portfolio_id, user_id, symbol, name, sector, currency, shares, avg_cost, added_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(portfolio_id, symbol) DO UPDATE SET
+       shares = excluded.shares,
+       avg_cost = excluded.avg_cost,
+       name = excluded.name,
+       sector = excluded.sector`,
+    [
+      id,
+      params.portfolioId,
+      params.userId,
+      params.symbol.toUpperCase(),
+      params.name,
+      params.sector || "Other",
+      params.currency || "USD",
+      params.shares,
+      params.avgCost,
+      now,
+    ]
+  );
+  return id;
+}
+
+export async function listPortfolioHoldings(
+  userId: string,
+  portfolioId: string
+): Promise<DbPortfolioHoldingRow[]> {
+  return queryAll<DbPortfolioHoldingRow>(
+    "SELECT * FROM portfolio_holdings WHERE user_id = ? AND portfolio_id = ? ORDER BY symbol ASC",
+    [userId, portfolioId]
+  );
+}
+
+export async function deletePortfolioHolding(
+  userId: string,
+  portfolioId: string,
+  symbol: string
+): Promise<boolean> {
+  return (
+    (await execute(
+      "DELETE FROM portfolio_holdings WHERE user_id = ? AND portfolio_id = ? AND symbol = ?",
+      [userId, portfolioId, symbol.toUpperCase()]
+    )) > 0
+  );
+}
+
+export async function saveBacktestRun(params: {
+  userId: string;
+  symbol: string;
+  strategy: string;
+  params: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+}): Promise<string> {
+  const id = `bt_${crypto.randomBytes(6).toString("hex")}`;
+  const now = new Date().toISOString();
+  await execute(
+    "INSERT INTO backtest_runs (id, user_id, symbol, strategy, params_json, metrics_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [id, params.userId, params.symbol.toUpperCase(), params.strategy, JSON.stringify(params.params), JSON.stringify(params.metrics), now]
+  );
+  return id;
+}
+
+export async function listUserBacktestRuns(userId: string, limit = 20): Promise<
+  Array<{
+    id: string;
+    symbol: string;
+    strategy: string;
+    params: Record<string, unknown>;
+    metrics: Record<string, unknown>;
+    createdAt: string;
+  }>
+> {
+  const rows = await queryAll<{
+    id: string;
+    symbol: string;
+    strategy: string;
+    params_json: string;
+    metrics_json: string;
+    created_at: string;
+  }>(
+    "SELECT * FROM backtest_runs WHERE user_id = ? ORDER BY created_at DESC LIMIT ?",
+    [userId, Math.min(50, Math.max(1, limit))]
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    symbol: r.symbol,
+    strategy: r.strategy,
+    params: JSON.parse(r.params_json),
+    metrics: JSON.parse(r.metrics_json),
+    createdAt: r.created_at,
+  }));
+}
+
+export async function saveCorporateEvents(
+  events: Array<{
+    id: string;
+    symbol: string;
+    category: string;
+    title: string;
+    eventDate: string;
+    impactedMetric: string;
+    sourceUrl: string;
+    sourceProvider: string;
+  }>
+): Promise<void> {
+  const now = new Date().toISOString();
+  for (const ev of events) {
+    await execute(
+      `INSERT INTO corporate_events (id, symbol, category, title, event_date, impacted_metric, source_url, source_provider, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO NOTHING`,
+      [ev.id, ev.symbol.toUpperCase(), ev.category, ev.title, ev.eventDate, ev.impactedMetric, ev.sourceUrl, ev.sourceProvider, now]
+    );
+  }
+}
+
+export async function listCorporateEvents(symbol: string, limit = 20) {
+  return queryAll<{
+    id: string;
+    symbol: string;
+    category: string;
+    title: string;
+    event_date: string;
+    impacted_metric: string | null;
+    source_url: string | null;
+    source_provider: string;
+  }>(
+    "SELECT id, symbol, category, title, event_date, impacted_metric, source_url, source_provider FROM corporate_events WHERE symbol = ? ORDER BY event_date DESC LIMIT ?",
+    [symbol.toUpperCase(), Math.min(50, Math.max(1, limit))]
+  );
 }

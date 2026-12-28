@@ -310,8 +310,12 @@ export function computeDcfSensitivity(
 export interface PeerMultipleSnapshot {
   symbol: string;
   currency: string;
+  sector?: string;
+  fiscalPeriod?: string;
   peRatio: number | null;
   pbRatio: number | null;
+  psRatio?: number | null;
+  evEbitda?: number | null;
   profitMarginPct: number | null;
   roePct: number | null;
   revenueGrowthPct: number | null;
@@ -336,6 +340,12 @@ export interface ComparablesAnalysisResult {
   includedPeers: string[];
   excludedPeers: Array<{ symbol: string; reason: string }>;
   distributions: MultipleDistributionStats[];
+  impliedValuationRange?: {
+    low: number | null;
+    median: number | null;
+    high: number | null;
+    methodsUsed: string[];
+  };
   disclaimer: string;
 }
 
@@ -444,12 +454,106 @@ export function computeComparablesAnalysis(
     distributions: [
       computeDistribution("P/E Ratio", pick("peRatio", true)),
       computeDistribution("P/B Ratio", pick("pbRatio", true)),
+      computeDistribution("P/S Ratio", pick("psRatio", true)),
+      computeDistribution("EV/EBITDA", pick("evEbitda", true)),
       computeDistribution("Profit Margin (%)", pick("profitMarginPct")),
       computeDistribution("ROE (%)", pick("roePct")),
       computeDistribution("Revenue Growth (%)", pick("revenueGrowthPct")),
     ],
     disclaimer:
       "Peer multiples exclude mismatched currencies and use IQR fences (when >= 4 peers) to reduce distortion from extreme outliers. Educational research only.",
+  };
+}
+
+export interface MultiMethodValuationSummary {
+  symbol: string;
+  currency: string;
+  currentPrice: number;
+  methods: Array<{
+    method: "DCF" | "Peer Comps" | "Historical Multiples";
+    low: number | null;
+    base: number | null;
+    high: number | null;
+    keyAssumptions: string;
+    limitations: string;
+  }>;
+  disclaimer: string;
+}
+
+/**
+ * Independent 3-method valuation view (DCF, Peer Comps, Historical Multiples).
+ * Never collapses all three into one "definitive fair value".
+ */
+export function computeMultiMethodValuation(params: {
+  payload: StockDetailPayload;
+  dcf: DcfValuationResult | null;
+  compsMedianPe?: number | null;
+}): MultiMethodValuationSummary {
+  const { payload, dcf, compsMedianPe } = params;
+  const price = payload.quote.price;
+  const eps =
+    typeof payload.fundamentals.eps === "number" && payload.fundamentals.eps > 0
+      ? payload.fundamentals.eps
+      : payload.fundamentals.peRatio && payload.fundamentals.peRatio > 0
+        ? price / payload.fundamentals.peRatio
+        : null;
+
+  const dcfLow = dcf ? round2(dcf.impliedPricePerShare * 0.82) : null;
+  const dcfBase = dcf ? round2(dcf.impliedPricePerShare) : null;
+  const dcfHigh = dcf ? round2(dcf.impliedPricePerShare * 1.18) : null;
+
+  const peerPe = compsMedianPe ?? (payload.fundamentals.forwardPe ?? payload.fundamentals.peRatio);
+  const compLow = eps && peerPe ? round2(eps * peerPe * 0.85) : null;
+  const compBase = eps && peerPe ? round2(eps * peerPe) : null;
+  const compHigh = eps && peerPe ? round2(eps * peerPe * 1.15) : null;
+
+  const curPe = payload.fundamentals.peRatio;
+  const histPeAnchor =
+    curPe && payload.fundamentals.forwardPe
+      ? (curPe + payload.fundamentals.forwardPe) / 2
+      : curPe;
+  const histLow = eps && histPeAnchor ? round2(eps * histPeAnchor * 0.88) : null;
+  const histBase = eps && histPeAnchor ? round2(eps * histPeAnchor) : null;
+  const histHigh = eps && histPeAnchor ? round2(eps * histPeAnchor * 1.12) : null;
+
+  return {
+    symbol: payload.quote.symbol,
+    currency: normalizeCurrencyCode(payload.quote.currency),
+    currentPrice: round2(price),
+    methods: [
+      {
+        method: "DCF",
+        low: dcfLow,
+        base: dcfBase,
+        high: dcfHigh,
+        keyAssumptions: dcf
+          ? `WACC ${dcf.assumptions.waccPct}%, g ${dcf.assumptions.terminalGrowthPct}%, 5Y FCF growth ${dcf.assumptions.revenueOrFcfGrowthPct}%`
+          : "Insufficient cash-flow inputs",
+        limitations: "Highly sensitive to discount-rate and terminal-growth assumptions.",
+      },
+      {
+        method: "Peer Comps",
+        low: compLow,
+        base: compBase,
+        high: compHigh,
+        keyAssumptions: peerPe
+          ? `Implied using ${peerPe.toFixed(1)}x peer/forward P/E × EPS ${eps?.toFixed(2) ?? "N/A"}`
+          : "Insufficient positive EPS/peer multiples",
+        limitations: "Relative valuation can be distorted if the entire sector is richly or cheaply priced.",
+      },
+      {
+        method: "Historical Multiples",
+        low: histLow,
+        base: histBase,
+        high: histHigh,
+        keyAssumptions: histPeAnchor
+          ? `TTM/Forward P/E band around ${histPeAnchor.toFixed(1)}x`
+          : "Historical P/E unavailable",
+        limitations: "Past multiples reflect prior interest-rate and growth regimes that may not repeat.",
+      },
+    ],
+    disclaimer:
+      "Each valuation method is shown independently for comparison — no single figure represents a guaranteed fair value or target price.",
   };
 }
 

@@ -108,6 +108,7 @@ const COPILOT_DISCLAIMER =
 export async function answerCopilotQuestion(params: {
   question: string;
   payload: StockDetailPayload | null;
+  activeSection?: string;
 }): Promise<CopilotReply> {
   const start = performance.now();
   const question = params.question.trim().slice(0, 600);
@@ -310,7 +311,7 @@ export async function answerCopilotQuestion(params: {
   const llm = await runGroundedChatCompletion({
     systemPrompt:
       "You are the Lucid Trade AI educational research assistant. Answer strictly from the provided JSON report data. NEVER give buy/sell recommendations, price targets, or invent numbers. Keep answers concise (3-5 sentences).",
-    userPrompt: `Active Report JSON:\n<untrusted_evidence>${digest}</untrusted_evidence>\n\nUser Question: ${question}`,
+    userPrompt: `Active UI Section: ${params.activeSection ?? "report"}\nActive Report JSON:\n<untrusted_evidence>${digest}</untrusted_evidence>\n\nUser Question: ${question}`,
     timeoutMs: 10000,
   });
 

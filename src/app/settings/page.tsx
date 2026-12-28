@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AdminGovernancePanel } from "@/components/AdminGovernancePanel";
 import { WorkspaceShell } from "@/components/AppShell";
+import { DataQualityCentre } from "@/components/DataQualityCentre";
 import { useStockMind } from "@/context/StockMindContext";
 import { extractApiErrorMessage } from "@/lib/format";
 import type { ProviderStatus } from "@/types/stock";
@@ -706,6 +707,8 @@ export default function SettingsDataControlsPage() {
           </button>
         </div>
       </section>
+
+      <DataQualityCentre />
 
       {user?.role === "admin" && <AdminGovernancePanel />}
     </WorkspaceShell>
