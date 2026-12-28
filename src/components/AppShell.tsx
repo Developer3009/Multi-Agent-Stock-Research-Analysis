@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Check, Pencil, User, X } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ResearchCopilot } from "@/components/ResearchCopilot";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useStockMind } from "@/context/StockMindContext";
 
 interface WorkspaceShellProps {
@@ -102,6 +103,7 @@ export function WorkspaceShell({
           </div>
 
           <div className="flex items-center gap-3 relative">
+            <ThemeToggle />
             {user ? (
               editingName ? (
                 <form

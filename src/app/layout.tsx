@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { StockMindProvider } from "@/context/StockMindContext";
 import "./globals.css";
 
@@ -15,9 +15,16 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   // Read proxy-injected x-nonce dynamically so Next.js attaches per-request CSP nonces to hydration scripts
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const [hdrs, cookieStore] = await Promise.all([headers(), cookies()]);
+  const nonce = hdrs.get("x-nonce") ?? undefined;
+  const savedTheme = cookieStore.get("stockmind_theme")?.value === "light" ? "light" : "dark";
   return (
-    <html lang="en" data-csp-nonce={nonce ? "active" : undefined}>
+    <html
+      lang="en"
+      data-theme={savedTheme}
+      className={savedTheme === "light" ? "light" : undefined}
+      data-csp-nonce={nonce ? "active" : undefined}
+    >
       <body className="min-h-screen bg-[#0B0F14] text-[#F1F5F9] font-body antialiased">
         <StockMindProvider>{children}</StockMindProvider>
       </body>

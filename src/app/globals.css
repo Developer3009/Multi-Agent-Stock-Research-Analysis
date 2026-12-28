@@ -100,3 +100,155 @@ html {
     color: #000000 !important;
   }
 }
+
+/* =====================================================================
+   HIGH-CONTRAST LIGHT THEME (toggled via html[data-theme="light"])
+   Every dark-mode surface, border, body text, and neon accent is mapped
+   to a WCAG AA/AAA-calibrated light-mode counterpart.
+   ===================================================================== */
+html[data-theme="light"] {
+  color-scheme: light;
+  --sm-surface: #F4F6F9;
+  --sm-surface-lowest: #FFFFFF;
+  --sm-surface-low: #EDF2F7;
+  --sm-surface-container: #E2E8F0;
+  --sm-surface-high: #CBD5E1;
+  --sm-surface-variant: #FEF3C7;
+  --sm-on-surface: #0F172A;
+  --sm-on-surface-variant: #475569;
+  --sm-primary: #B45309;
+  --sm-on-primary-container: #92400E;
+  --sm-tertiary: #0E7490;
+  --sm-outline: #94A3B8;
+  --sm-outline-variant: #CBD5E1;
+  --sm-success: #047857;
+  --sm-error: #B91C1C;
+}
+
+html[data-theme="light"] body {
+  background-color: #F4F6F9;
+  color: #0F172A;
+}
+
+/* Surface Backgrounds */
+html[data-theme="light"] .bg-\[\#0B0F14\] {
+  background-color: #F4F6F9 !important;
+}
+html[data-theme="light"] .bg-\[\#0B0F14\]\/95 {
+  background-color: rgba(244, 246, 249, 0.95) !important;
+}
+html[data-theme="light"] .bg-\[\#0B0F14\]\/50 {
+  background-color: rgba(226, 232, 240, 0.7) !important;
+}
+html[data-theme="light"] .bg-\[\#121821\] {
+  background-color: #FFFFFF !important;
+}
+html[data-theme="light"] .bg-\[\#171F2B\] {
+  background-color: #EDF2F7 !important;
+}
+html[data-theme="light"] .bg-\[\#1F2937\] {
+  background-color: #E2E8F0 !important;
+}
+html[data-theme="light"] .bg-\[\#263244\] {
+  background-color: #CBD5E1 !important;
+}
+html[data-theme="light"] .bg-\[\#2A1E12\] {
+  background-color: #FEF3C7 !important;
+}
+
+/* Tinted Status / Alert Backgrounds */
+html[data-theme="light"] .bg-\[\#450A0A\],
+html[data-theme="light"] .bg-\[\#450A0A\]\/30 {
+  background-color: #FEE2E2 !important;
+}
+html[data-theme="light"] .bg-\[\#064E3B\],
+html[data-theme="light"] .bg-\[\#064E3B\]\/25,
+html[data-theme="light"] .bg-\[\#064E3B\]\/40 {
+  background-color: #D1FAE5 !important;
+}
+html[data-theme="light"] .bg-\[\#451A03\],
+html[data-theme="light"] .bg-\[\#451A03\]\/70 {
+  background-color: #FEF3C7 !important;
+}
+
+/* Hover Backgrounds */
+html[data-theme="light"] .hover\:bg-\[\#1F2937\]:hover {
+  background-color: #E2E8F0 !important;
+}
+html[data-theme="light"] .hover\:bg-\[\#171F2B\]:hover {
+  background-color: #E2E8F0 !important;
+}
+html[data-theme="light"] .hover\:bg-\[\#263244\]:hover {
+  background-color: #CBD5E1 !important;
+}
+html[data-theme="light"] .hover\:bg-\[\#450A0A\]:hover {
+  background-color: #FECACA !important;
+}
+
+/* Borders */
+html[data-theme="light"] .border-\[\#273244\],
+html[data-theme="light"] .border-\[\#273244\]\/80,
+html[data-theme="light"] .border-\[\#273244\]\/70,
+html[data-theme="light"] .border-\[\#273244\]\/50 {
+  border-color: #CBD5E1 !important;
+}
+
+/* Primary & Secondary Typography Contrast */
+html[data-theme="light"] .text-\[\#F1F5F9\] {
+  color: #0F172A !important;
+}
+html[data-theme="light"] .text-\[\#CBD5E1\] {
+  color: #1E293B !important;
+}
+html[data-theme="light"] .text-\[\#94A3B8\] {
+  color: #475569 !important;
+}
+html[data-theme="light"] .text-\[\#64748B\] {
+  color: #475569 !important;
+}
+html[data-theme="light"] .hover\:text-\[\#F1F5F9\]:hover {
+  color: #0F172A !important;
+}
+html[data-theme="light"] .placeholder\:text-\[\#64748B\]::placeholder {
+  color: #64748B !important;
+}
+
+/* Calibrated Semantic Accents for High Contrast on Light Surfaces */
+html[data-theme="light"] .text-\[\#22D3EE\] {
+  color: #0E7490 !important;
+}
+html[data-theme="light"] .text-\[\#34D399\] {
+  color: #047857 !important;
+}
+html[data-theme="light"] .text-\[\#F87171\] {
+  color: #B91C1C !important;
+}
+html[data-theme="light"] .text-\[\#FCA5A5\] {
+  color: #991B1B !important;
+}
+html[data-theme="light"] .text-\[\#F59E0B\],
+html[data-theme="light"] .text-\[\#FBBF24\] {
+  color: #B45309 !important;
+}
+html[data-theme="light"] .text-\[\#FDE68A\] {
+  color: #92400E !important;
+}
+
+/* Crisp SVG chart axis / grid readability in light mode */
+html[data-theme="light"] svg text {
+  filter: none;
+}
+
+/* Boost subtle muted label contrast in dark mode (WCAG AA on #121821 / #171F2B) */
+html:not([data-theme="light"]) .text-\[\#64748B\] {
+  color: #94A3B8;
+}
+
+/* Smooth theme switch */
+body,
+header,
+footer,
+section,
+article {
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}

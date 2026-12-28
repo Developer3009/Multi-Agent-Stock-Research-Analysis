@@ -16,6 +16,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useStockMind } from "@/context/StockMindContext";
 import { formatCurrency } from "@/lib/format";
 import type { StockDetailPayload } from "@/types/stock";
@@ -169,6 +170,7 @@ export function LandingPageClient({ sampleDossiers }: LandingPageClientProps) {
           </nav>
 
           <div className="flex items-center gap-2.5 sm:gap-3">
+            <ThemeToggle />
             <Link
               href="/login"
               className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 rounded-full bg-[#121821] text-[#F1F5F9] border border-[#273244] font-body text-[14px] font-bold transition-colors hover:bg-[#1F2937] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D97706]"
