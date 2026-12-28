@@ -26,9 +26,14 @@ interface SavedBacktestRow {
   id: string;
   symbol: string;
   strategy: string;
-  params_json: string;
-  metrics_json: string;
-  created_at: string;
+  params: Record<string, unknown>;
+  metrics: {
+    totalReturnPct?: number;
+    alphaPct?: number;
+    sharpeRatio?: number;
+    maxDrawdownPct?: number;
+  };
+  createdAt: string;
 }
 
 interface PortfolioSummary {
@@ -255,14 +260,6 @@ function InvestmentGrowthSvg({
       </div>
     </div>
   );
-}
-
-function safeParseJson<T>(raw: string, fallback: T): T {
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
 }
 
 function isValidLabTab(raw: string | null): raw is LabTab {
@@ -826,12 +823,11 @@ function SimulateLabContent() {
                       </thead>
                       <tbody className="divide-y divide-[#273244]/50">
                         {btHistory.map((row) => {
-                          const m = safeParseJson<{
-                            totalReturnPct?: number;
-                            alphaPct?: number;
-                            sharpeRatio?: number;
-                            maxDrawdownPct?: number;
-                          }>(row.metrics_json, {});
+                          const m = row.metrics ?? {};
+                          const runAt =
+                            typeof row.createdAt === "string"
+                              ? row.createdAt.slice(0, 16).replace("T", " ")
+                              : "—";
                           return (
                             <tr key={row.id} className="text-[#CBD5E1]">
                               <td className="py-2 px-3 font-bold text-[#F1F5F9]">
@@ -843,15 +839,17 @@ function SimulateLabContent() {
                                 </Link>
                               </td>
                               <td className="py-2 px-3">{row.strategy}</td>
-                              <td className="py-2 px-3 text-right">{m.totalReturnPct ?? "—"}%</td>
-                              <td className="py-2 px-3 text-right">{m.alphaPct ?? "—"}%</td>
+                              <td className="py-2 px-3 text-right">
+                                {m.totalReturnPct !== undefined ? `${m.totalReturnPct}%` : "—"}
+                              </td>
+                              <td className="py-2 px-3 text-right">
+                                {m.alphaPct !== undefined ? `${m.alphaPct}%` : "—"}
+                              </td>
                               <td className="py-2 px-3 text-right">{m.sharpeRatio ?? "—"}</td>
                               <td className="py-2 px-3 text-right text-[#F87171]">
-                                {m.maxDrawdownPct ?? "—"}%
+                                {m.maxDrawdownPct !== undefined ? `${m.maxDrawdownPct}%` : "—"}
                               </td>
-                              <td className="py-2 px-3 text-[#94A3B8]">
-                                {row.created_at.slice(0, 16).replace("T", " ")}
-                              </td>
+                              <td className="py-2 px-3 text-[#94A3B8]">{runAt}</td>
                             </tr>
                           );
                         })}
