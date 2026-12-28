@@ -876,11 +876,11 @@ export default function SimulateLabPage() {
                       <div className="text-[11px] font-bold text-[#94A3B8]">Unrealized P&amp;L</div>
                       <div
                         className={`font-mono text-[20px] font-bold tabular-nums mt-1 ${
-                          pfMetrics.totalGainPct >= 0 ? "text-[#34D399]" : "text-[#F87171]"
+                          pfMetrics.totalPnlPct >= 0 ? "text-[#34D399]" : "text-[#F87171]"
                         }`}
                       >
-                        {pfMetrics.totalGainPct >= 0 ? "+" : ""}
-                        {pfMetrics.totalGainPct.toFixed(2)}%
+                        {pfMetrics.totalPnlPct >= 0 ? "+" : ""}
+                        {pfMetrics.totalPnlPct.toFixed(2)}%
                       </div>
                     </div>
                     <div className="p-4 rounded-xl bg-[#121821] border border-[#273244]">
@@ -911,7 +911,12 @@ export default function SimulateLabPage() {
                     <>
                       <section className="p-6 rounded-2xl bg-[#121821] border border-[#273244] flex flex-col gap-3">
                         <h3 className="font-title text-[17px] font-bold text-[#F1F5F9]">
-                          Virtual Holdings ({pfMetrics.holdings.length}) · HHI Concentration {pfMetrics.concentrationHhi}
+                          Virtual Holdings ({pfMetrics.holdings.length})
+                          {pfMetrics.concentrationWarning ? (
+                            <span className="ml-2 font-mono text-[11.5px] font-normal text-[#F59E0B]">
+                              · {pfMetrics.concentrationWarning}
+                            </span>
+                          ) : null}
                         </h3>
                         <div className="overflow-x-auto rounded-xl border border-[#273244]">
                           <table className="w-full text-left font-mono text-[12px] border-collapse">
@@ -936,17 +941,19 @@ export default function SimulateLabPage() {
                                   <td className="py-2 px-3 text-right tabular-nums">
                                     {formatCurrency(h.currentPrice, pfCurr)}
                                   </td>
-                                  <td className="py-2 px-3 text-right tabular-nums">{h.weightPct}%</td>
+                                  <td className="py-2 px-3 text-right tabular-nums">
+                                    {h.weightPct.toFixed(1)}%
+                                  </td>
                                   <td className="py-2 px-3 text-right tabular-nums">
                                     {formatCurrency(h.marketValue, pfCurr)}
                                   </td>
                                   <td
                                     className={`py-2 px-3 text-right tabular-nums ${
-                                      h.gainPct >= 0 ? "text-[#34D399]" : "text-[#F87171]"
+                                      h.unrealizedPnlPct >= 0 ? "text-[#34D399]" : "text-[#F87171]"
                                     }`}
                                   >
-                                    {h.gainPct >= 0 ? "+" : ""}
-                                    {h.gainPct}%
+                                    {h.unrealizedPnlPct >= 0 ? "+" : ""}
+                                    {h.unrealizedPnlPct.toFixed(2)}%
                                   </td>
                                   <td className="py-2 px-3 text-right">
                                     <button
@@ -975,7 +982,7 @@ export default function SimulateLabPage() {
                               <div key={s.sector} className="flex flex-col gap-1">
                                 <div className="flex justify-between font-mono text-[12px]">
                                   <span className="text-[#CBD5E1]">{s.sector}</span>
-                                  <span className="text-[#22D3EE]">{s.weightPct}%</span>
+                                  <span className="text-[#22D3EE]">{s.weightPct.toFixed(1)}%</span>
                                 </div>
                                 <div className="h-2 rounded-full bg-[#171F2B] overflow-hidden">
                                   <div

@@ -46,12 +46,12 @@ interface AlertRuleRow {
 
 interface AlertEventRow {
   id: string;
-  rule_id: string;
+  rule_id: string | null;
   symbol: string;
   severity: string;
   title: string;
   detail: string;
-  triggered_at: string;
+  created_at: string;
   read_at: string | null;
 }
 

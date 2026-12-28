@@ -61,12 +61,17 @@ describe("Migrations, Telemetry, Intelligence Persistence & Password Reset", () 
       "002_intelligence_and_accountability",
       "003_copilot_and_telemetry",
       "004_password_reset_tokens",
+      "005_job_queue_and_snapshots",
+      "006_evidence_claims_and_alerts",
+      "007_portfolios_and_backtests",
+      "008_filings_and_events",
     ]);
 
     const overview = await getAdminOverviewStats();
     expect(overview.databaseKind).toBe("sqlite");
-    expect(overview.migrations).toHaveLength(4);
+    expect(overview.migrations).toHaveLength(8);
     expect(overview.counts.research_jobs).toBe(0);
+    expect(overview.counts.research_job_queue).toBe(0);
   });
 
   it("persists predictions, scenarios, copilot messages, and telemetry percentiles", async () => {

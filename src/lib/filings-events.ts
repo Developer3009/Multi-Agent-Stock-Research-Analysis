@@ -7,6 +7,7 @@ export interface CorporateEventRecord {
   symbol: string;
   category:
     | "earnings"
+    | "guidance"
     | "acquisition"
     | "regulatory"
     | "dividend"
@@ -24,6 +25,7 @@ export interface CorporateEventRecord {
 
 const METRIC_IMPACT_BY_CATEGORY: Record<CorporateEventRecord["category"], string> = {
   earnings: "Revenue, EPS & Operating Margin",
+  guidance: "Forward Revenue, Margin & Valuation Multiple",
   acquisition: "Goodwill, Net Debt & Revenue Mix",
   regulatory: "Compliance Cost, Risk Premium & Multiple",
   dividend: "Cash Return Yield & Retained Earnings",

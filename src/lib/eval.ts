@@ -1,6 +1,11 @@
 import { analyzeCrossAgentCoordination, planResearchAgents } from "@/lib/agents/coordination";
+import { routeModelForTask } from "@/lib/agents/model-router";
 import { validateEvidenceIds } from "@/lib/agents/orchestrator";
+import { evaluateAlertRule } from "@/lib/alerts";
 import { answerCopilotQuestion } from "@/lib/assistant";
+import { runBacktest } from "@/lib/backtest";
+import { auditClaimGrounding, buildEvidenceClaims } from "@/lib/evidence-explorer";
+import { buildFinancialStatementsReport } from "@/lib/financial-statements";
 import { formatCurrency, formatMarketCap } from "@/lib/format";
 import {
   computeADX,
@@ -12,7 +17,10 @@ import {
   computeVolumeProfile,
   summarizeTechnicals,
 } from "@/lib/indicators";
+import { computeInvestmentExplorer } from "@/lib/investment-explorer";
+import { classifyFreshness, detectCrossProviderConflicts } from "@/lib/market-data/contracts";
 import { classifyMacroRegime } from "@/lib/market-data/macro";
+import { computePortfolioRiskAnalytics } from "@/lib/portfolio";
 import {
   buildThreeScenarioPlaybook,
   computeAdvancedIndicators,
@@ -23,7 +31,14 @@ import { detectAnomalies, diffResearchReports, runScenarioSimulation } from "@/l
 import { buildSimulatedNews, buildSimulatedQuote, generateSimulatedBars, getSeedProfile } from "@/lib/market-data/mock-data";
 import { buildQuantAnalysis, scoreFundamentals, summarizeSentiment } from "@/lib/analysis";
 import { buildReportPdfBuffer } from "@/lib/pdf-report";
-import { computeCagr, computeComparablesAnalysis, computeDcfSensitivity, computeDcfValuation, computeFinancialHealth } from "@/lib/valuation";
+import {
+  computeCagr,
+  computeComparablesAnalysis,
+  computeDcfSensitivity,
+  computeDcfValuation,
+  computeFinancialHealth,
+  computeMultiMethodValuation,
+} from "@/lib/valuation";
 import { assertFiniteJson, filterNewsByDateWindow, tagNewsEvent, validateOhlcvRows } from "@/lib/validation";
 import type { StockDetailPayload } from "@/types/stock";
 
@@ -348,6 +363,158 @@ export async function runEvaluationHarness(): Promise<EvalHarnessReport> {
     return {
       passed: ok,
       detail: `poc=${vp.pocPrice}, revDcfImplied=${revDcf?.implied5yGrowthPct}%, macro=${macroReg.regime}, intraTechW=${intra.weights.technical} vs ltTechW=${lt.weights.technical}`,
+    };
+  });
+
+  await check("backtest-zero-lookahead", "math", "Backtest enforces zero look-ahead execution, fees, Sharpe & OOS split", () => {
+    const btA = runBacktest(sampleMsft.bars, {
+      symbol: "MSFT",
+      strategy: "sma_crossover",
+      initialCapital: 100_000,
+      commissionBps: 10,
+      slippageBps: 5,
+    });
+    const spiked = sampleMsft.bars.map((b, i) =>
+      i === sampleMsft.bars.length - 1
+        ? { ...b, open: b.open * 3, high: b.high * 3, close: b.close * 3 }
+        : b
+    );
+    const btB = runBacktest(spiked, {
+      symbol: "MSFT",
+      strategy: "sma_crossover",
+      initialCapital: 100_000,
+      commissionBps: 10,
+      slippageBps: 5,
+    });
+    const earlyIdx = Math.max(0, btA.equityCurve.length - 10);
+    const unchangedEarly = btA.equityCurve[earlyIdx]?.equity === btB.equityCurve[earlyIdx]?.equity;
+    const ok =
+      btA.lookAheadSafe &&
+      unchangedEarly &&
+      Number.isFinite(btA.sharpeRatio) &&
+      Number.isFinite(btA.sortinoRatio) &&
+      btA.equityCurve.some((p) => p.inOutOfSample);
+    return {
+      passed: ok,
+      detail: `return=${btA.totalReturnPct}%, sharpe=${btA.sharpeRatio}, unchangedBeforeSpike=${unchangedEarly}`,
+    };
+  });
+
+  await check("valuation-multi-method-ps-ev", "math", "P/S & EV/EBITDA comparables and 3-method valuation independence", () => {
+    const comps = computeComparablesAnalysis("MSFT", "USD", [
+      { symbol: "P1", currency: "USD", peRatio: 25, pbRatio: 7, psRatio: 8, evEbitda: 18, profitMarginPct: 25, roePct: 25, revenueGrowthPct: 12 },
+      { symbol: "P2", currency: "USD", peRatio: 28, pbRatio: 8, psRatio: 9, evEbitda: 20, profitMarginPct: 27, roePct: 26, revenueGrowthPct: 14 },
+      { symbol: "P3", currency: "USD", peRatio: 30, pbRatio: 9, psRatio: 10, evEbitda: 22, profitMarginPct: 28, roePct: 27, revenueGrowthPct: 15 },
+    ]);
+    const hasPs = comps.distributions.some((d) => d.metric === "P/S Ratio");
+    const hasEv = comps.distributions.some((d) => d.metric === "EV/EBITDA");
+    const multi = computeMultiMethodValuation({ payload: sampleMsft, dcf: null });
+    const ok = hasPs && hasEv && multi.methods.length === 3;
+    return {
+      passed: ok,
+      detail: `hasPS=${hasPs}, hasEV_EBITDA=${hasEv}, methods=${multi.methods.length}`,
+    };
+  });
+
+  await check("financial-statements-cagr", "math", "Annual/quarterly statements, cash flow, margins & CAGRs compute cleanly", () => {
+    const fs = buildFinancialStatementsReport(sampleMsft);
+    const ok =
+      fs.annual.length === 5 &&
+      fs.quarterly.length === 4 &&
+      fs.revenueCagrPct !== null &&
+      fs.annual.every((p) => Number.isFinite(p.freeCashFlow) && Number.isFinite(p.netMarginPct));
+    return {
+      passed: ok,
+      detail: `annual=${fs.annual.length}, quarterly=${fs.quarterly.length}, revCagr=${fs.revenueCagrPct}%`,
+    };
+  });
+
+  await check("evidence-claim-audit", "grounding", "Claim-level Evidence Explorer audits source IDs & detects dangling citations", () => {
+    const claims = buildEvidenceClaims("eval_job_1", sampleMsft);
+    const sourceMap = new Map((sampleMsft.sourceDocuments ?? []).map((s) => [s.id, s]));
+    const dangling = auditClaimGrounding({
+      statement: "Revenue surged 87.5% according to fabricated note",
+      supportingSourceIds: ["NON_EXISTENT_ID"],
+      sourceMap,
+      allowedNumbers: [10, 12],
+    });
+    const ok =
+      claims.length >= 4 &&
+      dangling.status === "unverified" &&
+      dangling.score <= 0.5;
+    return {
+      passed: ok,
+      detail: `claims=${claims.length}, danglingStatus=${dangling.status}, score=${dangling.score}`,
+    };
+  });
+
+  await check("portfolio-risk-var-stress", "math", "Portfolio correlation diagonal = 1, CVaR >= VaR & 4 shock tests", () => {
+    const retsA = Array.from({ length: 60 }, (_, i) => Math.sin(i * 0.4) * 0.02);
+    const retsB = Array.from({ length: 60 }, (_, i) => Math.cos(i * 0.4) * 0.018);
+    const risk = computePortfolioRiskAnalytics({
+      holdings: [
+        { symbol: "A", weightPct: 60, beta: 1.1, marketValue: 60_000 },
+        { symbol: "B", weightPct: 40, beta: 0.9, marketValue: 40_000 },
+      ],
+      dailyReturnsBySymbol: { A: retsA, B: retsB },
+      totalValue: 100_000,
+    });
+    const diagOk = risk.correlationMatrix[0][0] === 1 && risk.correlationMatrix[1][1] === 1;
+    const varOk =
+      risk.historicalVar95Pct !== null &&
+      risk.cvar95Pct !== null &&
+      risk.cvar95Pct >= risk.historicalVar95Pct;
+    return {
+      passed: diagOk && varOk && risk.stressTests.length === 4,
+      detail: `var95=${risk.historicalVar95Pct}%, cvar95=${risk.cvar95Pct}%, stress=${risk.stressTests.length}`,
+    };
+  });
+
+  await check("investment-explorer-sip", "math", "Investment Explorer SIP compounding respects Bull > Base > Bear & inflation", () => {
+    const sip = computeInvestmentExplorer({
+      mode: "sip",
+      initialAmount: 50_000,
+      monthlyContribution: 10_000,
+      annualStepUpPct: 10,
+      years: 10,
+      expectedAnnualReturnPct: 12,
+      inflationPct: 6,
+    });
+    const ok =
+      sip.bullFinalValue > sip.baseFinalValue &&
+      sip.baseFinalValue > sip.bearFinalValue &&
+      sip.realBaseFinalValue < sip.baseFinalValue &&
+      sip.yearlySchedule.length === 10;
+    return {
+      passed: ok,
+      detail: `invested=${sip.totalInvested}, base=${sip.baseFinalValue}, real=${sip.realBaseFinalValue}`,
+    };
+  });
+
+  await check("contracts-conflicts-router-alerts", "data_quality", "Cross-provider conflicts, model routing & alert rule triggers work", () => {
+    const conflicts = detectCrossProviderConflicts({
+      symbol: "MSFT",
+      primaryProvider: "yahoo",
+      primaryPrice: 400,
+      secondaryProvider: "finnhub",
+      secondaryPrice: 416,
+      thresholdPct: 2,
+    });
+    const fresh = classifyFreshness(new Date().toISOString(), false);
+    const mathRoute = routeModelForTask("technical_math");
+    const alertHit = evaluateAlertRule(
+      { id: "r1", symbol: "MSFT", ruleType: "price_above", threshold: 1, enabled: true },
+      sampleMsft
+    );
+    const ok =
+      conflicts.length === 1 &&
+      conflicts[0].severity === "warning" &&
+      fresh === "fresh" &&
+      mathRoute.preferredEngine === "deterministic-ts" &&
+      alertHit !== null;
+    return {
+      passed: ok,
+      detail: `conflicts=${conflicts.length}, mathEngine=${mathRoute.preferredEngine}, alert=${alertHit?.title}`,
     };
   });
 

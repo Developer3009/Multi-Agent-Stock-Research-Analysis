@@ -34,6 +34,7 @@ import {
   fetchSecCompanySnapshot,
   getSecTickerDirectory,
 } from "@/lib/market-data/sec-edgar";
+import { recordProviderOutcome } from "@/lib/market-data/contracts";
 import type {
   DataQualitySummary,
   DataSourceKind,
@@ -772,12 +773,28 @@ async function fetchStockAnalysisPayloadInternal(
 
   if (mode === "auto") {
     const isIndianSymbol = symbol.endsWith(".NS") || symbol.endsWith(".BO");
+    const t0 = performance.now();
     const [yahoo, secSnapshot] = await Promise.all([
       fetchYahooStock(symbol, timeframe),
       isIndianSymbol
         ? Promise.resolve(null)
         : fetchSecCompanySnapshot({ symbol, knownCik: profile.fundamentals.cik }),
     ]);
+    const fetchMs = Math.round(performance.now() - t0);
+    recordProviderOutcome({
+      provider: "yahoo",
+      ok: Boolean(yahoo),
+      latencyMs: fetchMs,
+      error: yahoo ? null : "Yahoo feed unavailable or rate-limited",
+    });
+    if (!isIndianSymbol) {
+      recordProviderOutcome({
+        provider: "sec_edgar",
+        ok: Boolean(secSnapshot),
+        latencyMs: fetchMs,
+        error: secSnapshot ? null : "SEC EDGAR unavailable or CIK missing",
+      });
+    }
 
     if (yahoo) {
       quote = yahoo.quote;
@@ -787,10 +804,17 @@ async function fetchStockAnalysisPayloadInternal(
       source = "yahoo";
       sourceNote = "Live market bars via Yahoo Finance public feed.";
     } else if (process.env.ALPHA_VANTAGE_API_KEY?.trim()) {
+      const avStart = performance.now();
       const avResult = await fetchAlphaVantageDaily(
         symbol,
         process.env.ALPHA_VANTAGE_API_KEY.trim()
       );
+      recordProviderOutcome({
+        provider: "alphavantage",
+        ok: Boolean(avResult.bars),
+        latencyMs: Math.round(performance.now() - avStart),
+        error: avResult.quotaExceeded ? "Daily quota exceeded" : avResult.bars ? null : "Alpha Vantage fetch failed",
+      });
       if (avResult.quotaExceeded) {
         warnings.push(
           "Alpha Vantage free daily call quota reached; using cached/fallback bars."
@@ -832,10 +856,17 @@ async function fetchStockAnalysisPayloadInternal(
     }
 
     if (quote && process.env.FINNHUB_API_KEY?.trim()) {
+      const fhStart = performance.now();
       const fh = await fetchFinnhubQuote(
         symbol,
         process.env.FINNHUB_API_KEY.trim()
       );
+      recordProviderOutcome({
+        provider: "finnhub",
+        ok: Boolean(fh),
+        latencyMs: Math.round(performance.now() - fhStart),
+        error: fh ? null : "Finnhub quote fetch failed",
+      });
       if (fh) {
         quote = {
           ...quote,
@@ -867,6 +898,7 @@ async function fetchStockAnalysisPayloadInternal(
     quote = buildSimulatedQuote(profile, bars);
     news = buildSimulatedNews(profile);
     source = "simulated";
+    recordProviderOutcome({ provider: "simulated", ok: true, latencyMs: 1 });
   }
 
   const validation = validateAndNormalizeBars(bars);
